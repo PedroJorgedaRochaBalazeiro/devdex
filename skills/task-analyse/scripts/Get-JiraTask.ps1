@@ -6,6 +6,7 @@ $skillPath = if ($skill.LinkType) { @($skill.Target)[0] } else { $skill.FullName
 $lib = Join-Path (Split-Path (Split-Path $skillPath)) 'scripts\lib'
 . (Join-Path $lib 'Common.ps1')
 . (Join-Path $lib 'Adf.ps1')
+Set-Utf8Output
 
 $config = Get-DevDexConfig
 $Key = $Key.ToUpperInvariant()

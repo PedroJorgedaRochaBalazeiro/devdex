@@ -56,3 +56,19 @@ function Write-Template {
     foreach ($field in $Values.Keys) { $text = $text.Replace("{{$field}}", [string]$Values[$field]) }
     [IO.File]::WriteAllText($Target, $text, (New-Object Text.UTF8Encoding $false))
 }
+
+function Set-Utf8Output {
+    # Sem isto, os acentos saem trocados quando a saída é lida pelo Bash.
+    try {
+        $utf8 = New-Object Text.UTF8Encoding $false
+        if ([Console]::OutputEncoding.CodePage -ne 65001) { [Console]::OutputEncoding = $utf8 }
+    } catch { Write-Verbose 'Sem consola: mantém-se a codificação atual.' }
+}
+
+function Get-GhPath {
+    if ($env:DEVDEX_GH) { return $env:DEVDEX_GH }
+    $gh = Get-Command gh -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    $path = if ($gh) { $gh.Source } else { Join-Path $env:LOCALAPPDATA 'Programs\gh\bin\gh.exe' }
+    if (-not (Test-Path -LiteralPath $path)) { throw 'gh não instalado.' }
+    $path
+}

@@ -11,9 +11,7 @@ Test-Step 'Configuração' {
     'config/devdex.local.json válido'
 }
 Test-Step 'GitHub' {
-    $gh = Get-Command gh -ErrorAction SilentlyContinue
-    $exe = if ($gh) { $gh.Source } else { Join-Path $env:LOCALAPPDATA 'Programs\gh\bin\gh.exe' }
-    if (-not (Test-Path -LiteralPath $exe)) { throw 'gh não instalado.' }
+    $exe = Get-GhPath
     $login = & $exe api user --jq .login 2>$null
     if ($LASTEXITCODE -ne 0) { throw 'Sessão não iniciada. Corre: gh auth login' }
     "ligado como $login"
