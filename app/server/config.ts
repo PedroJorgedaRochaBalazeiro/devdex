@@ -1,0 +1,41 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { SafeError } from './errors.ts'
+
+export interface Config {
+  site: string
+  cloudId: string
+  projectKey: string
+  projectsRoot: string
+}
+
+export function readConfig(path: string): Config {
+  let raw: { jira?: Partial<Config>; projectsRoot?: unknown }
+  try {
+    raw = JSON.parse(readFileSync(path, 'utf8').replace(/^\uFEFF/, ''))
+  } catch (error) {
+    console.error('Não consegui ler a configuração.', error)
+    throw new SafeError(500, 'Falta ou está ilegível o ficheiro config/devdex.local.json.')
+  }
+  const { site, cloudId, projectKey } = raw.jira ?? {}
+  const { projectsRoot } = raw
+  if (
+    typeof site !== 'string' ||
+    !/^https:\/\/[\w.-]+$/.test(site) ||
+    typeof cloudId !== 'string' ||
+    !/^[\w-]+$/.test(cloudId) ||
+    typeof projectKey !== 'string' ||
+    !/^[A-Z][A-Z0-9_]+$/.test(projectKey) ||
+    typeof projectsRoot !== 'string'
+  ) {
+    throw new SafeError(500, 'O ficheiro config/devdex.local.json está incompleto.')
+  }
+  return { site, cloudId, projectKey, projectsRoot }
+}
+
+/** Pasta de um projeto, só se for um repositório Git diretamente dentro de projectsRoot. */
+export function repositoryPath(projectsRoot: string, name: string): string | null {
+  if (!/^[\w.-]+$/.test(name) || /^\.+$/.test(name)) return null
+  const path = join(projectsRoot, name)
+  return existsSync(join(path, '.git')) ? path : null
+}

@@ -4,6 +4,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net'
 import { extname, join, resolve, sep } from 'node:path'
 import type { RpcMethod, RpcMethods, RpcResult } from '../shared/rpc.ts'
+import { SafeError } from './errors.ts'
+import type { Services } from './services.ts'
 import { parseLayout, type SettingsStore } from './settings.ts'
 
 const HOST = '127.0.0.1'
@@ -28,24 +30,46 @@ const MIME: Record<string, string> = {
   '.svg': 'image/svg+xml',
 }
 
-/** Erro cuja mensagem pode ser mostrada ao utilizador. */
-class SafeError extends Error {
-  readonly status: number
-  constructor(status: number, message: string) {
-    super(message)
-    this.status = status
-  }
+type Handlers = { [M in RpcMethod]: (params: unknown) => RpcMethods[M]['data'] | Promise<RpcMethods[M]['data']> }
+
+const TASK_KEY = /^[A-Z][A-Z0-9_]+-\d{1,9}$/
+
+function field(params: unknown, name: string): unknown {
+  return typeof params === 'object' && params !== null ? (params as Record<string, unknown>)[name] : undefined
 }
 
-type Handlers = { [M in RpcMethod]: (params: unknown) => RpcMethods[M]['data'] }
+function taskKey(params: unknown): string {
+  const key = field(params, 'key')
+  if (typeof key !== 'string' || !TASK_KEY.test(key)) throw new SafeError(400, 'Chave de tarefa inválida.')
+  return key
+}
 
-function createHandlers(settings: SettingsStore): Handlers {
+function createHandlers(settings: SettingsStore, services: Services): Handlers {
   return {
     'layout.get': () => settings.layout,
     'layout.set': (params) => {
       const layout = parseLayout(params)
       if (!layout) throw new SafeError(400, 'Tamanhos de painel inválidos.')
       settings.layout = layout
+      return null
+    },
+    'selection.get': () => settings.selectedTask,
+    'selection.set': (params) => {
+      settings.selectedTask = field(params, 'key') === null ? null : taskKey(params)
+      return null
+    },
+    'tasks.list': () => services.listTasks(),
+    'tasks.get': (params) => services.getTask(taskKey(params)),
+    'repository.state': (params) => {
+      const repository = field(params, 'repository')
+      if (typeof repository !== 'string') throw new SafeError(400, 'Repositório inválido.')
+      return services.getRepositoryState(repository, taskKey(params))
+    },
+    'external.open': async (params) => {
+      const url = URL.parse(String(field(params, 'url')))
+      // Só páginas web: outros protocolos podem abrir programas.
+      if (!url || !['https:', 'http:'].includes(url.protocol)) throw new SafeError(400, 'Este link não pode ser aberto.')
+      await services.openExternal(url.href)
       return null
     },
   }
@@ -81,9 +105,9 @@ export interface App {
   close: () => Promise<void>
 }
 
-export async function startApp(options: { distDir: string; settings: SettingsStore }): Promise<App> {
+export async function startApp(options: { distDir: string; settings: SettingsStore; services: Services }): Promise<App> {
   const dist = resolve(options.distDir)
-  const handlers = createHandlers(options.settings)
+  const handlers = createHandlers(options.settings, options.services)
   const token = randomBytes(32).toString('base64url')
   const expected = Buffer.from(`Bearer ${token}`)
   const codes = new Map<string, number>()
@@ -111,7 +135,7 @@ export async function startApp(options: { distDir: string; settings: SettingsSto
 
     const { method, params } = await readJson(request)
     if (typeof method !== 'string' || !Object.hasOwn(handlers, method)) throw new SafeError(404, 'Pedido desconhecido.')
-    send(response, 200, { ok: true, data: handlers[method as RpcMethod](params) })
+    send(response, 200, { ok: true, data: await handlers[method as RpcMethod](params) })
   }
 
   async function handleStatic(path: string, request: IncomingMessage, response: ServerResponse): Promise<void> {

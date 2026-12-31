@@ -3,12 +3,57 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test as base, type Locator, type Page } from '@playwright/test'
 import { startApp, type App } from '../server/app.ts'
+import { SafeError } from '../server/errors.ts'
+import type { Services } from '../server/services.ts'
 import { SettingsStore } from '../server/settings.ts'
+import type { AdfNode, TaskSummary } from '../shared/rpc.ts'
 
-const test = base.extend<{ app: App; problems: string[] }>({
-  app: async ({}, use) => {
+const summary = (key: string, status: string, category: TaskSummary['category'], repository: string | null): TaskSummary => ({
+  key, status, category, repository, summary: `Tarefa ${key}`, type: 'Tarefa', priority: 'Medium', labels: repository ? [repository] : [],
+})
+const TASKS = [
+  summary('DEV-1', 'Concluído', 'done', 'app'),
+  summary('DEV-2', 'A fazer', 'todo', null),
+  summary('DEV-3', 'Em Progresso', 'active', 'app'),
+]
+const DESCRIPTION: AdfNode = {
+  type: 'doc',
+  content: [
+    { type: 'panel', attrs: { panelType: 'info' }, content: [{ type: 'paragraph', content: [{ type: 'text', text: 'O <b>objetivo</b>' }] }] },
+    { type: 'novidade', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'tipo desconhecido' }] }] },
+    { type: 'paragraph', content: [
+      { type: 'text', text: 'perigoso', marks: [{ type: 'link', attrs: { href: 'javascript:alert(1)' } }] },
+      { type: 'text', text: 'site', marks: [{ type: 'link', attrs: { href: 'https://example.com/' } }] },
+    ] },
+  ],
+}
+
+function createFakes() {
+  const state = { opened: [] as string[], tasks: TASKS, listError: null as string | null }
+  const services: Services = {
+    listTasks: async () => {
+      if (state.listError) throw new SafeError(503, state.listError)
+      return state.tasks
+    },
+    getTask: async (key) => ({ ...TASKS.find((task) => task.key === key)!, url: `https://jira.example/${key}`, description: DESCRIPTION }),
+    getRepositoryState: async (_repository, key) => ({
+      git: { ok: true, data: { currentBranch: `feature/${key}-x`, changedFiles: 2, branch: { name: `feature/${key}-x`, local: true, ahead: 1, behind: 0 } } },
+      pullRequest:
+        key === 'DEV-1'
+          ? { ok: false, error: 'Não consegui ler o PR.' }
+          : { ok: true, data: { number: 7, title: 'O PR', url: 'https://github.example/7', state: 'open', checks: { passing: 1, failing: 1, pending: 0 } } },
+    }),
+    openExternal: async (url) => void state.opened.push(url),
+  }
+  return { state, services }
+}
+type Fakes = ReturnType<typeof createFakes>
+
+const test = base.extend<{ app: App; fakes: Fakes; problems: string[] }>({
+  fakes: async ({}, use) => use(createFakes()),
+  app: async ({ fakes }, use) => {
     const dir = mkdtempSync(join(tmpdir(), 'devdex-'))
-    const app = await startApp({ distDir: 'dist', settings: new SettingsStore(join(dir, 'settings.json')) })
+    const app = await startApp({ distDir: 'dist', settings: new SettingsStore(join(dir, 'settings.json')), services: fakes.services })
     await use(app)
     await app.close()
     rmSync(dir, { recursive: true, force: true })
@@ -124,4 +169,53 @@ test('sem código válido não abre', async ({ browser, app, problems }) => {
   await other.goto(new URL(url).origin)
   await expect(other.getByRole('alert')).toBeVisible()
   expect(problems).toEqual([])
+})
+
+test('mostra as tarefas por estado e guarda a escolhida', async ({ page, app, fakes }) => {
+  await open(page, app)
+  const list = area(page, 'Tarefas')
+  await expect(list.getByRole('heading', { level: 3 })).toHaveText(['Em Progresso 1', 'A fazer 1', 'Concluído 1'])
+
+  await list.getByRole('button', { name: 'DEV-3' }).click()
+  const view = page.getByRole('article', { name: 'DEV-3' })
+  await expect(page.getByTestId('current-task')).toHaveText('DEV-3 em app')
+  await expect(view).toContainText('1 verificação falhou')
+  await expect(view).toContainText('ativa, 1 commit por enviar')
+  await expect(view).toContainText('2 ficheiros por guardar em commit')
+  // Texto do Jira nunca é HTML, e só há links para páginas web.
+  await expect(view).toContainText('O <b>objetivo</b>')
+  await expect(view).toContainText('tipo desconhecido')
+  await expect(view.getByRole('button', { name: 'perigoso' })).toHaveCount(0)
+  await view.getByRole('button', { name: 'site' }).click()
+  await view.getByRole('button', { name: '#7 O PR' }).click()
+  await expect.poll(() => fakes.state.opened).toEqual(['https://example.com/', 'https://github.example/7'])
+
+  await page.reload()
+  await expect(view).toBeVisible()
+})
+
+test('uma falha parcial não esconde o resto', async ({ page, app }) => {
+  await open(page, app)
+  const list = area(page, 'Tarefas')
+
+  await list.getByRole('button', { name: 'DEV-1' }).click()
+  const first = page.getByRole('article', { name: 'DEV-1' })
+  await expect(first).toContainText('Não consegui ler o PR.')
+  await expect(first).toContainText('feature/DEV-1-x')
+
+  await list.getByRole('button', { name: 'DEV-2' }).click()
+  await expect(page.getByRole('article', { name: 'DEV-2' })).toContainText('não indicam um repositório local')
+})
+
+test('sem token explica o que fazer e recupera ao atualizar', async ({ page, app, fakes, problems }) => {
+  fakes.state.listError = 'Falta o token de leitura do Jira.'
+  await open(page, app)
+  const list = area(page, 'Tarefas')
+  await expect(list.getByRole('alert')).toHaveText('Falta o token de leitura do Jira.')
+
+  fakes.state.listError = null
+  await list.getByRole('button', { name: 'Atualizar' }).click()
+  await expect(list.getByRole('button', { name: 'DEV-3' })).toBeVisible()
+  // O browser regista a resposta 503, que aqui é esperada.
+  expect(problems.splice(0).every((text) => text.includes('503'))).toBe(true)
 })

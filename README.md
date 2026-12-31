@@ -37,7 +37,15 @@ Abre numa janela própria do Microsoft Edge e termina quando a fechas. Requer No
 | `Ctrl+1`, `Ctrl+2`, `Ctrl+3` | Tarefas, Editor, Claude |
 | `Ctrl+P` | Procura |
 
-Por agora só tem o layout; as funcionalidades chegam nas fases seguintes. O servidor escuta apenas em `127.0.0.1` e cria um token novo a cada arranque. As definições ficam em `%LOCALAPPDATA%\DevDex`.
+Mostra as tuas tarefas do Jira e, em cada uma, o PR e o estado da branch. Só lê: não altera nada no Jira, no GitHub nem no Git. O repositório de uma tarefa é indicado por uma etiqueta com o nome da pasta do projeto.
+
+Precisa de um token do Jira próprio, com scopes e só de leitura (`read:jira-work` e `read:jira-user`):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/Set-JiraToken.ps1 -ReadOnly
+```
+
+O servidor escuta apenas em `127.0.0.1` e cria um token novo a cada arranque. As definições ficam em `%LOCALAPPDATA%\DevDex`.
 
 ## Skills
 

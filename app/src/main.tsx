@@ -6,12 +6,14 @@ import './styles.css'
 
 const root = createRoot(document.getElementById('root') as HTMLElement)
 const session = await startSession()
-const layout = session.ok ? await rpc('layout.get', null) : session
+const [layout, selection] = session.ok
+  ? await Promise.all([rpc('layout.get', null), rpc('selection.get', null)])
+  : [session, session]
 
 root.render(
   <StrictMode>
     {layout.ok ? (
-      <App initialLayout={layout.data} />
+      <App initialLayout={layout.data} initialTask={selection.ok ? selection.data : null} />
     ) : (
       <p className="fatal" role="alert">
         {layout.error}
