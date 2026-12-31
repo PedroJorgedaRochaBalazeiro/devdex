@@ -22,6 +22,15 @@ Windows com PowerShell 5.1, Git, [GitHub CLI](https://cli.github.com/) e um site
 
 Testes: `powershell -ExecutionPolicy Bypass -File tests/Run-Tests.ps1`
 
+## Skills
+
+| Skill | O que faz |
+|---|---|
+| `/jira-task` | Cria uma Tarefa ou um Bug a partir de um modelo, com pré-visualização obrigatória |
+| `/task-analyse <KEY>` | Analisa uma tarefa contra o código, só em leitura |
+
+A etiqueta com o nome da pasta do projeto liga a tarefa ao repositório local. Os modelos estão em `skills/jira-task/templates`.
+
 ## Contexto do Claude
 
 | Nível | Ficheiro | Conteúdo |

@@ -2,13 +2,14 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 . (Join-Path $root 'scripts\lib\Common.ps1')
+. (Join-Path $root 'scripts\lib\Adf.ps1')
 $script:failed = 0
 function Assert { param([string]$Name, [bool]$Ok) if ($Ok) { "ok    $Name" } else { $script:failed++; "FALHA $Name" } }
 function Get-ErrorText { param([scriptblock]$Action) try { & $Action | Out-Null; '' } catch { $_.Exception.Message } }
 
 $temp = Join-Path ([IO.Path]::GetTempPath()) ('devdex-' + [guid]::NewGuid())
 New-Item -ItemType Directory $temp | Out-Null
-$oldEmail = $env:JIRA_EMAIL; $oldToken = $env:JIRA_API_TOKEN
+$oldEmail = $env:JIRA_EMAIL; $oldToken = $env:JIRA_API_TOKEN; $oldConfig = $env:DEVDEX_CONFIG
 try {
     Get-ChildItem $root -Recurse -Filter *.ps1 | ForEach-Object {
         $errors = $null
@@ -35,6 +36,59 @@ try {
     1..2 | ForEach-Object { & "$temp\repo\scripts\Install-Skills.ps1" -Target "$temp\alvo" 3>$null 6>$null }
     Assert 'liga a skill' (Test-Path "$temp\alvo\exemplo\SKILL.md")
     Assert 'não substitui uma skill existente' (-not (Test-Path "$temp\alvo\ocupada\SKILL.md"))
+
+    # Texto <-> ADF
+    $text = "Olá **mundo**`n- um ``x```n- dois`n1. três`n```````n`$a = 1`n`n`$b`n``````"
+    $adf = @{ type = 'doc'; content = @(ConvertTo-AdfBlocks $text) } | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+    Assert 'converte blocos para ADF' ((@($adf.content | ForEach-Object type) -join ',') -eq 'paragraph,bulletList,orderedList,codeBlock')
+    Assert 'converte ADF para Markdown' ((ConvertFrom-Adf $adf) -eq "Olá **mundo**`n`n- um ``x```n- dois`n`n1. três`n`n```````n`$a = 1`n`n`$b`n``````")
+    $rich = '{"content":[{"type":"table","content":[{"content":[{"content":[{"type":"paragraph","content":[{"type":"text","text":"A|B"}]}]}]}]},{"type":"paragraph","content":[{"type":"mention","attrs":{"text":"@Ana"}},{"type":"novo","content":[{"type":"text","text":" fim"}]}]}]}' | ConvertFrom-Json
+    Assert 'lê tabelas, menções e tipos desconhecidos' ((ConvertFrom-Adf $rich) -eq "| A\|B |`n|---|`n`n@Ana fim")
+
+    # Skills, com o Jira simulado e através de uma junction
+    @{ jira = @{ site = 'https://exemplo.atlassian.net'; cloudId = [guid]::Empty; projectKey = 'DEV' }; projectsRoot = "$temp\repo" } | ConvertTo-Json | Set-Content "$temp\config.json" -Encoding UTF8
+    $env:DEVDEX_CONFIG = "$temp\config.json"
+    # Objeto partilhado: $script: apontaria para o script da skill, não para este.
+    $mock = @{ posts = @(); bug = $false; open = 'Outra' }
+    function Invoke-RestMethod {
+        param($Uri, $Method, $Headers, $TimeoutSec, $Body, $ContentType)
+        if ($Method -eq 'POST') { $mock.posts += [Text.Encoding]::UTF8.GetString($Body); return [pscustomobject]@{ key = 'DEV-9' } }
+        $json = switch -Regex ($Uri) {
+            '/project/DEV$' { '{"issueTypes":[{"id":"1","name":"Tarefa"}' + $(if ($mock.bug) { ',{"id":"2","name":"Bug"}' }) + ']}' }
+            'nextPageToken' { '{"issues":[{"key":"DEV-2","fields":{"summary":"' + $mock.open + '"}}]}'; break }
+            '/search/jql' { '{"issues":[{"key":"DEV-1","fields":{"summary":"Primeira"}}],"nextPageToken":"p2"}' }
+            '/myself$' { '{"accountId":"eu","displayName":"Teste"}' }
+            '/comment' { '{"total":1,"comments":[{"author":{"displayName":"Ana"},"created":"2026-01-02T03:04:05","body":{"content":[{"type":"paragraph","content":[{"type":"text","text":"Boa ideia"}]}]}}]}' }
+            '/issue/DEV-9\?' { '{"fields":{"summary":"Título","issuetype":{"name":"Tarefa"},"status":{"name":"A fazer"},"labels":["skills","..","nada"],"subtasks":[],"issuelinks":[],"attachment":[],"description":{"content":[{"type":"paragraph","content":[{"type":"text","text":"Descrição"}]}]}}}' }
+        }
+        $json | ConvertFrom-Json
+    }
+    New-Item -ItemType Junction "$temp\alvo\jira-task" -Target "$root\skills\jira-task" | Out-Null
+    New-Item -ItemType Junction "$temp\alvo\task-analyse" -Target "$root\skills\task-analyse" | Out-Null
+    $new = "$temp\alvo\jira-task\scripts\New-JiraTask.ps1"; $spec = "$temp\spec.json"
+    $task = @{ type = 'Tarefa'; summary = 'Criar relatório'; repository = 'devdex'; labels = @(); priority = 'High'; sections = @{ objetivo = 'Ação'; descricao = '- um'; criterios = '- feito' } }
+    function Save-Spec { [IO.File]::WriteAllText($spec, ($task | ConvertTo-Json -Depth 5)) }
+    Save-Spec
+    $preview = (& $new -Spec $spec) -join "`n"
+    Assert 'a pré-visualização não cria nada' ($mock.posts.Count -eq 0 -and $preview -match 'Título: +Criar relatório' -and $preview -match '> Ação')
+    $code = [regex]::Match($preview, 'Código: (\w+)').Groups[1].Value
+    Assert 'recusa um código errado' ((Get-ErrorText { & $new -Spec $spec -Create 'errado' }) -match 'mudou' -and $mock.posts.Count -eq 0)
+    $created = & $new -Spec $spec -Create $code
+    $sent = $mock.posts[0]; $fields = ($sent | ConvertFrom-Json).fields
+    Assert 'cria com o código aprovado' ($created -match 'CRIADA DEV-9' -and $mock.posts.Count -eq 1 -and $fields.assignee.accountId -eq 'eu' -and $fields.priority.name -eq 'High')
+    Assert 'envia listas JSON corretas' ($sent -match '"labels":\["devdex"\]' -and $sent -notmatch '"Count"|\{\{' -and $fields.description.content[0].type -eq 'panel')
+    $task.sections.objetivo = 'Outra coisa'; Save-Spec
+    Assert 'exige nova pré-visualização se o conteúdo mudar' ((Get-ErrorText { & $new -Spec $spec -Create $code }) -match 'mudou')
+    $mock.open = 'Criar relatório'
+    Assert 'recusa títulos duplicados em qualquer página' ((Get-ErrorText { & $new -Spec $spec }) -match 'DEV-2')
+    $mock.open = 'Outra'; $task.sections.criterios = ''; Save-Spec
+    Assert 'exige as secções obrigatórias' ((Get-ErrorText { & $new -Spec $spec }) -match 'criterios')
+    $task.type = 'Bug'; $task.sections = @{ problema = 'Falha'; passos = '1. abrir'; atual = 'erro'; esperado = 'ok' }; Save-Spec
+    Assert 'explica quando falta o tipo Bug' ((Get-ErrorText { & $new -Spec $spec }) -match 'não tem o tipo Bug')
+    $mock.bug = $true
+    Assert 'pré-visualiza um Bug' (((& $new -Spec $spec) -join "`n") -match 'Passos para reproduzir')
+    $read = (& "$temp\alvo\task-analyse\scripts\Get-JiraTask.ps1" -Key dev-9) -join "`n"
+    Assert 'lê a tarefa, os comentários e o repositório' ($read -match '# DEV-9: Título' -and $read -match 'Boa ideia' -and $read -match 'Repositório local: .*\\repo\\skills\n' -and $mock.posts.Count -eq 1)
 
     $global = "$temp\claude\CLAUDE.md"
     $install = "$root\scripts\Install-GlobalContext.ps1"
@@ -72,8 +126,10 @@ try {
     ('gh' + 'p_' + 'a' * 36) | Set-Content "$repo\b.txt"; git -C $repo add b.txt; git -C $repo commit -qm c 2>$null
     Assert 'o hook recusa tokens' ($LASTEXITCODE -ne 0)
 } finally {
-    $env:JIRA_EMAIL = $oldEmail; $env:JIRA_API_TOKEN = $oldToken
-    if (Test-Path "$temp\alvo\exemplo") { [IO.Directory]::Delete("$temp\alvo\exemplo") }
+    $env:JIRA_EMAIL = $oldEmail; $env:JIRA_API_TOKEN = $oldToken; $env:DEVDEX_CONFIG = $oldConfig
+    foreach ($link in 'exemplo', 'jira-task', 'task-analyse') {
+        if (Test-Path "$temp\alvo\$link") { [IO.Directory]::Delete("$temp\alvo\$link") }
+    }
     Remove-Item $temp -Recurse -Force
 }
 "$($script:failed) falha(s)"

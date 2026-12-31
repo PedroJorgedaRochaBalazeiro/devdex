@@ -2,7 +2,8 @@
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 function Get-DevDexConfig {
-    param([string]$Path = (Join-Path $PSScriptRoot '..\..\config\devdex.local.json'))
+    # DEVDEX_CONFIG permite usar outro ficheiro, por exemplo nos testes.
+    param([string]$Path = $(if ($env:DEVDEX_CONFIG) { $env:DEVDEX_CONFIG } else { Join-Path $PSScriptRoot '..\..\config\devdex.local.json' }))
     if (-not (Test-Path -LiteralPath $Path)) {
         throw 'Falta config/devdex.local.json. Copia config/devdex.example.json e preenche-o.'
     }
