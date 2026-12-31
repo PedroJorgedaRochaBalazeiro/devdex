@@ -1,0 +1,17 @@
+#!/bin/sh
+# Recusa ficheiros sensíveis e tokens conhecidos. Nunca mostra o valor encontrado.
+fail=0
+names=$(git diff --cached --name-only --diff-filter=ACMR |
+  grep -E '(^|/)\.env($|\.)|\.(pem|key|pfx)$|\.local\.json$' | grep -vE '(^|/)\.env\.example$')
+if [ -n "$names" ]; then
+  echo "Commit recusado, ficheiros sensíveis:" >&2
+  echo "$names" >&2
+  fail=1
+fi
+hits=$(git grep --cached -lIE 'ATATT[A-Za-z0-9_=-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----')
+if [ -n "$hits" ]; then
+  echo "Commit recusado, possíveis segredos em:" >&2
+  echo "$hits" >&2
+  fail=1
+fi
+exit $fail
