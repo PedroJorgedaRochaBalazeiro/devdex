@@ -47,3 +47,11 @@ function Invoke-JiraApi {
         throw "O Jira recusou o pedido $Method $Path (estado: $status)."
     }
 }
+
+function Write-Template {
+    # Preenche os {{CAMPOS}} de um modelo e grava em UTF-8 sem BOM.
+    param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][string]$Target, [hashtable]$Values = @{})
+    $text = [IO.File]::ReadAllText((Join-Path $PSScriptRoot "..\..\templates\$Name"))
+    foreach ($field in $Values.Keys) { $text = $text.Replace("{{$field}}", [string]$Values[$field]) }
+    [IO.File]::WriteAllText($Target, $text, (New-Object Text.UTF8Encoding $false))
+}
