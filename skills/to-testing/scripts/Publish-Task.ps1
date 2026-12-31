@@ -84,7 +84,9 @@ if (-not $Publish) {
 }
 if ($Publish -ne $code) { throw 'Os commits ou o PR mudaram desde a pré-visualização. Mostra-a outra vez antes de publicar.' }
 
-$null = Invoke-Git $repo 'push', '--quiet', '--set-upstream', 'origin', "$($sha):refs/heads/$branch"
+$null = Invoke-Git $repo 'push', '--quiet', 'origin', "$($sha):refs/heads/$branch"
+# Como se envia o commit aprovado e não a branch, a associação faz-se à parte.
+$null = Invoke-Git $repo 'branch', '--quiet', "--set-upstream-to=origin/$branch", $branch
 "Git: $branch enviada"
 if (-not $open) {
     # Enviado por ficheiro: o PowerShell 5.1 estraga aspas em argumentos.

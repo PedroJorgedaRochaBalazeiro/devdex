@@ -85,6 +85,7 @@ exit 0
     $null = & $send @publish -Publish $code
     $sent = [IO.File]::ReadAllText($env:DEVDEX_TEST_LOG) | ConvertFrom-Json
     Assert 'publica a branch, o PR e move a tarefa' ((& $onRemote) -eq (git -C $repo rev-parse HEAD) -and $sent.title -eq 'DEV-7 Opção "lembrar"' -and $sent.base -eq 'main' -and $jira.status -eq 'In Review')
+    Assert 'associa a branch à do GitHub' ((git -C $repo for-each-ref --format='%(upstream:short)' "refs/heads/$branch") -eq "origin/$branch")
     Assert 'não apaga o que ficou de fora' (Test-Path "$repo\debug.txt")
     $null = & $send @publish -Publish $code
     Assert 'repetir não duplica o PR' (([regex]::Matches([IO.File]::ReadAllText($env:DEVDEX_TEST_LOG), '"title"')).Count -eq 1)
