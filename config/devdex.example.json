@@ -2,7 +2,8 @@
   "jira": {
     "site": "https://exemplo.atlassian.net",
     "cloudId": "00000000-0000-0000-0000-000000000000",
-    "projectKey": "DEV"
+    "projectKey": "DEV",
+    "statuses": { "inProgress": "Em Progresso", "review": "In Review" }
   },
   "projectsRoot": "C:\\caminho\\para\\os\\projetos"
 }

@@ -28,8 +28,10 @@ Testes: `powershell -ExecutionPolicy Bypass -File tests/Run-Tests.ps1`
 |---|---|
 | `/jira-task` | Cria uma Tarefa ou um Bug a partir de um modelo, com pré-visualização obrigatória |
 | `/task-analyse <KEY>` | Analisa uma tarefa contra o código, só em leitura |
+| `/task-start <KEY>` | Cria a branch e a nota e passa a tarefa para "Em Progresso" |
+| `/to-testing <KEY>` | Revê, faz os commits, abre o PR e passa a tarefa para "In Review", com pré-visualização |
 
-A etiqueta com o nome da pasta do projeto liga a tarefa ao repositório local. Os modelos estão em `skills/jira-task/templates`.
+A etiqueta com o nome da pasta do projeto liga a tarefa ao repositório local. Os modelos estão em `skills/jira-task/templates`. Se os estados do teu Jira tiverem outros nomes, define `jira.statuses` na configuração.
 
 ## Contexto do Claude
 

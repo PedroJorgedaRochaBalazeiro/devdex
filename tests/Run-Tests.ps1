@@ -132,5 +132,7 @@ try {
     }
     Remove-Item $temp -Recurse -Force
 }
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'Test-Workflow.ps1')
+$script:failed += $LASTEXITCODE
 "$($script:failed) falha(s)"
 exit $script:failed
