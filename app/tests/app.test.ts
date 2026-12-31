@@ -5,7 +5,17 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { startApp, type App } from '../server/app.ts'
 import { SettingsStore } from '../server/settings.ts'
+import type { Services } from '../server/services.ts'
 import { DEFAULT_LAYOUT } from '../shared/rpc.ts'
+
+const services = {
+  listTasks: vi.fn(async () => []),
+  getTask: vi.fn(async () => {
+    throw new Error('detalhe interno')
+  }),
+  getRepositoryState: vi.fn(),
+  openExternal: vi.fn(async () => undefined),
+} satisfies Services
 
 let dir: string
 let app: App
@@ -47,7 +57,7 @@ beforeAll(async () => {
   mkdirSync(join(dir, 'dist'))
   writeFileSync(join(dir, 'dist', 'index.html'), '<p>DevDex</p>')
   writeFileSync(join(dir, 'fora.js'), 'segredo')
-  app = await startApp({ distDir: join(dir, 'dist'), settings: new SettingsStore(join(dir, 'settings.json')) })
+  app = await startApp({ distDir: join(dir, 'dist'), settings: new SettingsStore(join(dir, 'settings.json')), services })
   const url = new URL(app.createLaunchUrl())
   origin = url.origin
   const code = url.hash.replace('#code=', '')
@@ -109,4 +119,29 @@ test('recusa dados inválidos, métodos desconhecidos e pedidos enormes', async 
   expect((await rpc('layout.set', { columns: {} })).status).toBe(400)
   expect((await rpc('constructor')).status).toBe(404)
   expect((await rpc('layout.set', 'x'.repeat(70_000))).status).toBe(413)
+})
+
+test('guarda a tarefa escolhida e recusa chaves inválidas', async () => {
+  expect((await rpc('selection.set', { key: 'DEV-3' })).status).toBe(200)
+  expect(JSON.parse((await rpc('selection.get')).text).data).toBe('DEV-3')
+  expect((await rpc('selection.set', { key: '../DEV' })).status).toBe(400)
+  expect((await rpc('selection.set', { key: null })).status).toBe(200)
+  expect(JSON.parse((await rpc('selection.get')).text).data).toBeNull()
+})
+
+test('um erro inesperado não mostra detalhes', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  const reply = await rpc('tasks.get', { key: 'DEV-1' })
+
+  expect(reply.status).toBe(500)
+  expect(reply.text).not.toContain('detalhe interno')
+})
+
+test('só abre páginas web', async () => {
+  for (const url of ['file:///C:/Windows', 'ms-settings:', 'javascript:alert(1)', 'calc', null]) {
+    expect((await rpc('external.open', { url })).status).toBe(400)
+  }
+  expect(services.openExternal).not.toHaveBeenCalled()
+  await rpc('external.open', { url: 'https://example.com/a?b=1&c=2' })
+  expect(services.openExternal).toHaveBeenCalledExactlyOnceWith('https://example.com/a?b=1&c=2')
 })

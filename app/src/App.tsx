@@ -1,30 +1,42 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Group, Panel, Separator } from 'react-resizable-panels'
 import type { Layout } from '../shared/rpc.ts'
 import { AREAS, areaElementId, focusArea, type Area } from './areas.ts'
 import { Palette } from './Palette.tsx'
 import { rpc } from './rpc.ts'
+import { TaskList } from './TaskList.tsx'
+import { TaskView } from './TaskView.tsx'
+import { useLoad } from './useLoad.ts'
 
 const SAVE_DELAY = 200
 
-function AreaView({ area }: { area: Area }) {
+const loadTasks = () => rpc('tasks.list', null)
+
+function AreaView({ area, actions, children }: { area: Area; actions?: ReactNode; children?: ReactNode }) {
   return (
     <section id={areaElementId(area.id)} className="area" tabIndex={-1} aria-labelledby={`${area.id}-title`}>
       <header>
         <h2 id={`${area.id}-title`}>{area.title}</h2>
+        {actions}
         {area.digit && <kbd>Ctrl+{area.digit}</kbd>}
       </header>
-      <div className="empty">
-        <p>{area.description}</p>
-        <p className="muted">Ainda não disponível.</p>
-      </div>
+      {children ?? (
+        <div className="empty">
+          <p>{area.description}</p>
+          <p className="muted">Ainda não disponível.</p>
+        </div>
+      )}
     </section>
   )
 }
 
-export function App({ initialLayout }: { initialLayout: Layout }) {
+export function App({ initialLayout, initialTask }: { initialLayout: Layout; initialTask: string | null }) {
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [selected, setSelected] = useState(initialTask)
+  const [round, setRound] = useState(0)
+  const tasks = useLoad(loadTasks)
+  const current = tasks.result?.ok ? tasks.result.data.find(({ key }) => key === selected) : undefined
   const layout = useRef(initialLayout)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
 
@@ -46,6 +58,17 @@ export function App({ initialLayout }: { initialLayout: Layout }) {
     return () => window.removeEventListener('keydown', onKeyDown, { capture: true })
   }, [])
 
+  const select = useCallback(async (key: string) => {
+    setSelected(key)
+    const result = await rpc('selection.set', { key })
+    setError(result.ok ? null : result.error)
+  }, [])
+
+  function refresh(): void {
+    tasks.reload()
+    setRound((value) => value + 1)
+  }
+
   function save(change: Partial<Layout>): void {
     layout.current = { ...layout.current, ...change }
     clearTimeout(timer.current)
@@ -59,7 +82,14 @@ export function App({ initialLayout }: { initialLayout: Layout }) {
     <div className="app">
       <header className="topbar">
         <h1>DevDex</h1>
-        <span className="muted">Nenhuma tarefa selecionada</span>
+        {selected ? (
+          <span data-testid="current-task">
+            {selected}
+            {current?.repository && <span className="muted"> em {current.repository}</span>}
+          </span>
+        ) : (
+          <span className="muted">Nenhuma tarefa selecionada</span>
+        )}
         <button type="button" onClick={() => setPaletteOpen(true)}>
           Procurar <kbd>Ctrl+P</kbd>
         </button>
@@ -78,11 +108,26 @@ export function App({ initialLayout }: { initialLayout: Layout }) {
               }
             >
               <Panel id="tasks" minSize={180}>
-                <AreaView area={AREAS.tasks} />
+                <AreaView
+                  area={AREAS.tasks}
+                  actions={
+                    <button type="button" className="small" onClick={refresh} disabled={tasks.loading}>
+                      {tasks.loading ? 'A atualizar…' : 'Atualizar'}
+                    </button>
+                  }
+                >
+                  <TaskList result={tasks.result} selected={selected} onSelect={(key) => void select(key)} />
+                </AreaView>
               </Panel>
               <Separator className="separator" aria-label="Largura das tarefas" />
               <Panel id="editor" minSize={260}>
-                <AreaView area={AREAS.editor} />
+                <AreaView area={AREAS.editor}>
+                  {selected ? (
+                    <TaskView key={selected} taskKey={selected} round={round} />
+                  ) : (
+                    <p className="notice muted">Escolhe uma tarefa para a veres aqui.</p>
+                  )}
+                </AreaView>
               </Panel>
               <Separator className="separator" aria-label="Largura do Claude" />
               <Panel id="assistant" minSize={220}>

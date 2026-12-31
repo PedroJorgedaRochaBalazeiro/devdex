@@ -9,7 +9,7 @@ export interface Area {
 }
 
 export const AREAS: Record<AreaId, Area> = {
-  tasks: { id: 'tasks', title: 'Tarefas', digit: '1', description: 'As tuas tarefas do Jira, com o PR e a branch de cada uma.' },
+  tasks: { id: 'tasks', title: 'Tarefas', digit: '1', description: 'As tuas tarefas do Jira.' },
   editor: { id: 'editor', title: 'Editor', digit: '2', description: 'Ficheiros, pesquisa e diferenças do projeto atual.' },
   assistant: { id: 'assistant', title: 'Claude', digit: '3', description: 'Uma conversa por tarefa, que continua onde ficou.' },
   panel: { id: 'panel', title: 'Painel', description: 'Terminal, testes e consola de base de dados.' },

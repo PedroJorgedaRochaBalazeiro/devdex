@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { startApp } from './app.ts'
 import { claimInstance } from './instance.ts'
+import { createServices } from './services.ts'
 import { SettingsStore } from './settings.ts'
 
 function findEdge(): string {
@@ -28,6 +29,7 @@ const edge = findEdge()
 const app = await startApp({
   distDir: join(import.meta.dirname, '..', 'dist'),
   settings: new SettingsStore(join(dataDir, 'settings.json')),
+  services: createServices(join(import.meta.dirname, '..', '..', 'config', 'devdex.local.json')),
 })
 
 // Perfil próprio: não partilha extensões, sessões nem histórico com o Edge do utilizador.

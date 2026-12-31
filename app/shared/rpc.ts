@@ -12,11 +12,67 @@ export const DEFAULT_LAYOUT: Layout = {
   rows: { main: 72, panel: 28 },
 }
 
+export type StatusCategory = 'todo' | 'active' | 'done'
+
+export interface TaskSummary {
+  key: string
+  summary: string
+  type: string
+  status: string
+  category: StatusCategory
+  priority: string | null
+  labels: string[]
+  /** Pasta em projectsRoot indicada pelas etiquetas; null se não houver uma única. */
+  repository: string | null
+}
+
+/** Nó do formato de texto do Jira. Vem de fora: a interface só mostra os tipos que conhece. */
+export interface AdfNode {
+  type: string
+  text?: string
+  attrs?: Record<string, unknown>
+  marks?: { type: string; attrs?: Record<string, unknown> }[]
+  content?: AdfNode[]
+}
+
+export interface TaskDetail extends TaskSummary {
+  url: string
+  description: AdfNode | null
+}
+
+export interface GitState {
+  currentBranch: string | null
+  changedFiles: number
+  /** Branch da tarefa. ahead e behind são face ao último fetch; null sem branch no GitHub. */
+  branch: { name: string; local: boolean; ahead: number | null; behind: number | null } | null
+}
+
+export interface PullRequest {
+  number: number
+  title: string
+  url: string
+  state: 'open' | 'draft' | 'merged' | 'closed'
+  checks: { passing: number; failing: number; pending: number }
+}
+
+export type RpcResult<T> = { ok: true; data: T } | { ok: false; error: string }
+
+/** O Git e o GitHub falham em separado: um não esconde o outro. */
+export interface RepositoryState {
+  git: RpcResult<GitState>
+  pullRequest: RpcResult<PullRequest | null>
+}
+
 /** Pedidos da interface ao servidor. */
 export interface RpcMethods {
   'layout.get': { params: null; data: Layout }
   'layout.set': { params: Layout; data: null }
+  'selection.get': { params: null; data: string | null }
+  'selection.set': { params: { key: string | null }; data: null }
+  'tasks.list': { params: null; data: TaskSummary[] }
+  'tasks.get': { params: { key: string }; data: TaskDetail }
+  'repository.state': { params: { repository: string; key: string }; data: RepositoryState }
+  'external.open': { params: { url: string }; data: null }
 }
 
 export type RpcMethod = keyof RpcMethods
-export type RpcResult<T> = { ok: true; data: T } | { ok: false; error: string }

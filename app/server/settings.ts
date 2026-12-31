@@ -54,7 +54,21 @@ export class SettingsStore {
   }
 
   set layout(layout: Layout) {
-    this.#values = { ...this.#values, layout }
+    this.#save({ layout })
+  }
+
+  /** Tarefa escolhida, que define o projeto atual. */
+  get selectedTask(): string | null {
+    const key = this.#values['selectedTask']
+    return typeof key === 'string' ? key : null
+  }
+
+  set selectedTask(selectedTask: string | null) {
+    this.#save({ selectedTask })
+  }
+
+  #save(change: Record<string, unknown>): void {
+    this.#values = { ...this.#values, ...change }
     mkdirSync(dirname(this.#path), { recursive: true })
     // Troca atómica: uma falha a meio não deixa o ficheiro truncado.
     const temporary = `${this.#path}.tmp`
