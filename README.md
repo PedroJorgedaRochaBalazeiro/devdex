@@ -15,11 +15,25 @@ Windows com PowerShell 5.1, Git, [GitHub CLI](https://cli.github.com/) e um site
 3. Inicia sessão no GitHub: `gh auth login`
 4. Guarda o token do Jira: `powershell -ExecutionPolicy Bypass -File scripts/Set-JiraToken.ps1`
 5. Liga as skills ao Claude: `powershell -ExecutionPolicy Bypass -File scripts/Install-Skills.ps1`
-6. Confirma tudo: `powershell -ExecutionPolicy Bypass -File scripts/Test-Setup.ps1`
+6. Instala as regras globais do Claude: `powershell -ExecutionPolicy Bypass -File scripts/Install-GlobalContext.ps1`
+7. Confirma tudo: `powershell -ExecutionPolicy Bypass -File scripts/Test-Setup.ps1`
 
 `-ExecutionPolicy Bypass` vale só para esse comando; não altera a política do Windows.
 
 Testes: `powershell -ExecutionPolicy Bypass -File tests/Run-Tests.ps1`
+
+## Contexto do Claude
+
+| Nível | Ficheiro | Conteúdo |
+|---|---|---|
+| Global | `~/.claude/CLAUDE.md` | Regras para todos os projetos |
+| Projeto | `CLAUDE.md` | Comandos, estrutura e convenções |
+| Tarefa | `.claude/tasks/<KEY>.md` | Objetivo, decisões, estado e próximos passos; só local |
+
+- Novo projeto: `powershell -ExecutionPolicy Bypass -File scripts/New-ProjectContext.ps1 -Project <pasta>`
+- Nova tarefa: `powershell -ExecutionPolicy Bypass -File scripts/New-TaskNote.ps1 -Key DEV-12 -Project <pasta>`
+
+Nenhum destes scripts substitui ficheiros existentes; o global só o faz com `-Force` e guarda uma cópia.
 
 ## Segurança
 

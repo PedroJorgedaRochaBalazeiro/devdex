@@ -36,7 +36,30 @@ try {
     Assert 'liga a skill' (Test-Path "$temp\alvo\exemplo\SKILL.md")
     Assert 'não substitui uma skill existente' (-not (Test-Path "$temp\alvo\ocupada\SKILL.md"))
 
+    $global = "$temp\claude\CLAUDE.md"
+    $install = "$root\scripts\Install-GlobalContext.ps1"
+    & $install -Target $global 6>$null
+    Assert 'instala as regras globais' ((Get-FileHash $global).Hash -eq (Get-FileHash "$root\templates\CLAUDE.global.md").Hash)
+    'meu' | Set-Content $global
+    Assert 'não substitui regras globais diferentes' ((Get-ErrorText { & $install -Target $global }) -match '-Force' -and (Get-Content $global) -eq 'meu')
+    & $install -Target $global -Force 6>$null
+    Assert 'com -Force guarda uma cópia' ((Get-Content "$global.*.bak") -eq 'meu')
+
     $repo = "$temp\git"; git init -q $repo
+    & "$root\scripts\New-ProjectContext.ps1" -Project $repo 6>$null
+    Assert 'cria o CLAUDE.md do projeto' ((Get-Content "$repo\CLAUDE.md" -TotalCount 1) -eq '# git')
+    'meu' | Set-Content "$repo\CLAUDE.md"; & "$root\scripts\New-ProjectContext.ps1" -Project $repo 6>$null
+    Assert 'não substitui o CLAUDE.md do projeto' ((Get-Content "$repo\CLAUDE.md") -eq 'meu')
+    New-Item -ItemType Directory "$repo\sub" | Out-Null
+    & "$root\scripts\New-TaskNote.ps1" -Key dev-7 -Project "$repo\sub" -Summary 'Sessão $1' 6>$null
+    $note = "$repo\.claude\tasks\DEV-7.md"
+    Assert 'cria a nota na raiz do projeto' ((Get-Content $note -TotalCount 1 -Encoding UTF8) -eq '# DEV-7: Sessão $1')
+    'meu' | Set-Content $note; & "$root\scripts\New-TaskNote.ps1" -Key DEV-7 -Project $repo 6>$null
+    Assert 'não substitui uma nota' ((Get-Content $note) -eq 'meu')
+    Assert 'a nota fica fora do Git' (-not (git -C $repo status --porcelain -uall | Select-String 'tasks'))
+    Assert 'exclui a pasta uma só vez' (@(Get-Content "$repo\.git\info\exclude" | Where-Object { $_ -eq '/.claude/tasks/' }).Count -eq 1)
+    Assert 'recusa chaves inválidas' ((Get-ErrorText { & "$root\scripts\New-TaskNote.ps1" -Key '..\x' -Project $repo }) -ne '')
+
     git -C $repo config user.name teste; git -C $repo config user.email teste@example.com
     git -C $repo config commit.gpgsign false
     git -C $repo config core.hooksPath ((Join-Path $root '.githooks') -replace '\\', '/')
