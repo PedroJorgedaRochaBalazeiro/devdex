@@ -8,7 +8,7 @@ Cada fase termina com testes, commit e validação manual antes da seguinte.
 - [x] **1. Contexto:** `CLAUDE.md` global e por projeto, nota por tarefa
 - [x] **2. Jira:** `/jira-task` e `/task-analyse`
 - [x] **3. GitHub:** `/task-start` e `/to-testing`
-- [ ] **4. Projeto-piloto:** API em Python com PostgreSQL e testes automáticos
+- [x] **4. Projeto-piloto:** [job-tracker](https://github.com/PedroJorgedaRochaBalazeiro/job-tracker), API em Python com PostgreSQL e testes automáticos
 
 ## Parte B: IDE (Electron)
 
