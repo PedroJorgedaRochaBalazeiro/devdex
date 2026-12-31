@@ -22,6 +22,23 @@ Windows com PowerShell 5.1, Git, [GitHub CLI](https://cli.github.com/) e um site
 
 Testes: `powershell -ExecutionPolicy Bypass -File tests/Run-Tests.ps1`
 
+## IDE
+
+```powershell
+cd app
+npm ci
+npm start
+```
+
+Abre numa janela própria do Microsoft Edge e termina quando a fechas. Requer Node 24.
+
+| Atalho | Ação |
+|---|---|
+| `Ctrl+1`, `Ctrl+2`, `Ctrl+3` | Tarefas, Editor, Claude |
+| `Ctrl+P` | Procura |
+
+Por agora só tem o layout; as funcionalidades chegam nas fases seguintes. O servidor escuta apenas em `127.0.0.1` e cria um token novo a cada arranque. As definições ficam em `%LOCALAPPDATA%\DevDex`.
+
 ## Skills
 
 | Skill | O que faz |

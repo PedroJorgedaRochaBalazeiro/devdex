@@ -10,9 +10,11 @@ Cada fase termina com testes, commit e validação manual antes da seguinte.
 - [x] **3. GitHub:** `/task-start` e `/to-testing`
 - [x] **4. Projeto-piloto:** [job-tracker](https://github.com/PedroJorgedaRochaBalazeiro/job-tracker), API em Python com PostgreSQL e testes automáticos
 
-## Parte B: IDE (Electron)
+## Parte B: IDE
 
-- [ ] **1. Esqueleto:** layout, tema e atalhos
+Servidor local em Node com a interface numa janela do Edge. O Electron foi posto de parte porque o executável não é assinado e o Smart App Control do Windows bloqueia-o.
+
+- [x] **1. Esqueleto:** layout, tema e atalhos
 - [ ] **2. Tarefas:** Jira, PR e estado da branch
 - [ ] **3. Terminais:** conversa Claude persistente por tarefa
 - [ ] **4. Editor:** ficheiros, pesquisa, diff e blame

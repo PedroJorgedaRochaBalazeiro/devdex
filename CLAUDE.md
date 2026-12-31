@@ -1,6 +1,6 @@
 # DevDex
 
-Skills do Claude Code (PowerShell) e, mais tarde, um IDE em Electron. Plano em `docs/plano.md`.
+Skills do Claude Code (PowerShell, em `skills` e `scripts`) e um IDE local (`app`). Plano em `docs/plano.md`.
 
 - Responder em português de Portugal.
 - Repositório público: nunca incluir segredos, dados pessoais ou material de empresas.
@@ -9,3 +9,11 @@ Skills do Claude Code (PowerShell) e, mais tarde, um IDE em Electron. Plano em `
 - Mostrar pré-visualização e esperar aprovação antes de criar ou alterar algo no Jira ou no GitHub.
 - Trabalhar em `feature/<KEY>-<resumo>` com PR para `main`; nunca fazer force-push.
 - Antes de cada commit: `powershell -ExecutionPolicy Bypass -File tests/Run-Tests.ps1`.
+
+## IDE (`app`)
+- Node 24 corre o TypeScript do servidor sem compilar; a interface é React com Vite.
+- Verificar com `npm run typecheck`, `npm test` e `npm run e2e` (usa o Edge instalado).
+- Pedidos da interface: acrescentar a `shared/rpc.ts` e a `createHandlers` em `server/app.ts`, validando sempre os parâmetros.
+- Segredos só no servidor. Ao utilizador, só mensagens de `SafeError`; os detalhes ficam na consola.
+- Não enfraquecer as verificações de Host, Origin, token e CSP.
+- O Smart App Control bloqueia executáveis não assinados: testar neste PC qualquer dependência nativa e nunca contornar a proteção.
