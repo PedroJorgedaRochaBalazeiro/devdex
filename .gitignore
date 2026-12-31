@@ -13,3 +13,7 @@ node_modules/
 dist/
 out/
 *.log
+
+# Testes no browser
+test-results/
+playwright-report/
