@@ -7,6 +7,8 @@ Skills do Claude Code (PowerShell, em `skills` e `scripts`) e um IDE local (`app
 - Scripts compatíveis com Windows PowerShell 5.1, guardados em UTF-8 com BOM.
 - Pedidos ao Jira sempre por `Invoke-JiraApi` (`scripts/lib/Common.ps1`).
 - Mostrar pré-visualização e esperar aprovação antes de criar ou alterar algo no Jira ou no GitHub.
+- Issues, etiquetas, milestones e PRs só por `scripts/lib/GitHub.ps1`. Os issues são públicos: nunca levam a descrição nem o endereço do Jira.
+- Integrar PRs só com `/task-finish`, depois da aprovação do utilizador.
 - Trabalhar em `feature/<KEY>-<resumo>` com PR para `main`; nunca fazer force-push.
 - Antes de cada commit: `powershell -ExecutionPolicy Bypass -File tests/Run-Tests.ps1`.
 
