@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Group, Panel, Separator } from 'react-resizable-panels'
 import type { Layout } from '../shared/rpc.ts'
 import { AREAS, areaElementId, focusArea, type Area } from './areas.ts'
+import { ConversationView } from './ConversationView.tsx'
 import { Palette } from './Palette.tsx'
 import { rpc } from './rpc.ts'
 import { TaskList } from './TaskList.tsx'
@@ -11,6 +12,7 @@ import { useLoad } from './useLoad.ts'
 const SAVE_DELAY = 200
 
 const loadTasks = () => rpc('tasks.list', null)
+const loadRunning = () => rpc('conversation.running', null)
 
 function AreaView({ area, actions, children }: { area: Area; actions?: ReactNode; children?: ReactNode }) {
   return (
@@ -36,6 +38,7 @@ export function App({ initialLayout, initialTask }: { initialLayout: Layout; ini
   const [selected, setSelected] = useState(initialTask)
   const [round, setRound] = useState(0)
   const tasks = useLoad(loadTasks)
+  const running = useLoad(loadRunning)
   const current = tasks.result?.ok ? tasks.result.data.find(({ key }) => key === selected) : undefined
   const layout = useRef(initialLayout)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -47,10 +50,12 @@ export function App({ initialLayout, initialTask }: { initialLayout: Layout; ini
       const area = Object.values(AREAS).find(({ digit }) => digit && event.code === `Digit${digit}`)
       if (area) {
         event.preventDefault()
+        event.stopPropagation()
         document.querySelector('dialog')?.close()
         focusArea(area.id)
       } else if (event.key.toLowerCase() === 'p') {
         event.preventDefault()
+        event.stopPropagation()
         setPaletteOpen(true)
       }
     }
@@ -66,6 +71,7 @@ export function App({ initialLayout, initialTask }: { initialLayout: Layout; ini
 
   function refresh(): void {
     tasks.reload()
+    running.reload()
     setRound((value) => value + 1)
   }
 
@@ -116,7 +122,12 @@ export function App({ initialLayout, initialTask }: { initialLayout: Layout; ini
                     </button>
                   }
                 >
-                  <TaskList result={tasks.result} selected={selected} onSelect={(key) => void select(key)} />
+                  <TaskList
+                    result={tasks.result}
+                    running={running.result?.ok ? running.result.data : []}
+                    selected={selected}
+                    onSelect={(key) => void select(key)}
+                  />
                 </AreaView>
               </Panel>
               <Separator className="separator" aria-label="Largura das tarefas" />
@@ -131,7 +142,23 @@ export function App({ initialLayout, initialTask }: { initialLayout: Layout; ini
               </Panel>
               <Separator className="separator" aria-label="Largura do Claude" />
               <Panel id="assistant" minSize={220}>
-                <AreaView area={AREAS.assistant} />
+                <AreaView area={AREAS.assistant}>
+                  {current?.repository ? (
+                    <ConversationView
+                      key={`${current.key} ${current.repository}`}
+                      taskKey={current.key}
+                      repository={current.repository}
+                      round={round}
+                      onChange={running.reload}
+                    />
+                  ) : (
+                    <p className="notice muted">
+                      {current
+                        ? 'As etiquetas desta tarefa não indicam um repositório local, por isso não há onde abrir a conversa.'
+                        : 'Escolhe uma tarefa para falares com o Claude sobre ela.'}
+                    </p>
+                  )}
+                </AreaView>
               </Panel>
             </Group>
           </Panel>

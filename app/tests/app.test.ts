@@ -3,7 +3,9 @@ import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
+import { WebSocket } from 'ws'
 import { startApp, type App } from '../server/app.ts'
+import { Conversations } from '../server/conversations.ts'
 import { SettingsStore } from '../server/settings.ts'
 import type { Services } from '../server/services.ts'
 import { DEFAULT_LAYOUT } from '../shared/rpc.ts'
@@ -15,7 +17,11 @@ const services = {
   }),
   getRepositoryState: vi.fn(),
   openExternal: vi.fn(async () => undefined),
+  getRepositoryPath: vi.fn(() => dir),
+  getCurrentBranch: vi.fn(async () => 'feature/DEV-7-x'),
 } satisfies Services
+
+const fakeClaude = { file: process.execPath, args: [join(import.meta.dirname, 'fake-claude.ts')] }
 
 let dir: string
 let app: App
@@ -57,7 +63,12 @@ beforeAll(async () => {
   mkdirSync(join(dir, 'dist'))
   writeFileSync(join(dir, 'dist', 'index.html'), '<p>DevDex</p>')
   writeFileSync(join(dir, 'fora.js'), 'segredo')
-  app = await startApp({ distDir: join(dir, 'dist'), settings: new SettingsStore(join(dir, 'settings.json')), services })
+  app = await startApp({
+    distDir: join(dir, 'dist'),
+    settings: new SettingsStore(join(dir, 'settings.json')),
+    services,
+    conversations: new Conversations({ dataDir: dir, transcriptsDir: dir, command: async () => fakeClaude }),
+  })
   const url = new URL(app.createLaunchUrl())
   origin = url.origin
   const code = url.hash.replace('#code=', '')
@@ -144,4 +155,62 @@ test('só abre páginas web', async () => {
   expect(services.openExternal).not.toHaveBeenCalled()
   await rpc('external.open', { url: 'https://example.com/a?b=1&c=2' })
   expect(services.openExternal).toHaveBeenCalledExactlyOnceWith('https://example.com/a?b=1&c=2')
+})
+
+function connect(options: { path?: string; protocols?: string[]; origin?: string; host?: string } = {}) {
+  const { path = '/terminal?key=DEV-7&cols=100&rows=30', protocols = ['devdex', token], host } = options
+  const socket = new WebSocket(origin.replace('http', 'ws') + path, protocols, {
+    origin: options.origin ?? origin,
+    ...(host && { headers: { host } }),
+  })
+  const state = { text: '' }
+  socket.on('message', (data) => (state.text += String(data)))
+  const result = new Promise<string>((done) => {
+    socket.on('open', () => done('aberto'))
+    socket.on('error', (error) => done(error.message))
+  })
+  const closed = new Promise<number>((done) => socket.on('close', done))
+  return { socket, state, result, closed }
+}
+
+test('o terminal exige Host, Origin, token e pedido válidos', async () => {
+  for (const options of [
+    { origin: 'https://site-malicioso.example' },
+    { host: 'site-malicioso.example' },
+    { protocols: ['devdex', 'errado'] },
+    { protocols: ['devdex'] },
+    { protocols: ['outro', token] },
+  ]) {
+    expect(await connect(options).result).toContain('403')
+  }
+  for (const path of ['/outro?key=DEV-7&cols=80&rows=24', '/terminal?key=../x&cols=80&rows=24', '/terminal?key=DEV-7&cols=0&rows=24']) {
+    expect(await connect({ path }).result).toContain('400')
+  }
+})
+
+test('começa, mostra e termina a conversa pelo servidor', async () => {
+  const params = { repository: 'app', key: 'DEV-7' }
+  expect(JSON.parse((await rpc('conversation.get', params)).text).data).toEqual({
+    status: 'none',
+    currentBranch: 'feature/DEV-7-x',
+    onTaskBranch: true,
+  })
+  expect((await rpc('conversation.start', { ...params, key: 'x' })).status).toBe(400)
+  expect((await rpc('conversation.start', { ...params, fresh: false })).status).toBe(200)
+  expect(JSON.parse((await rpc('conversation.running')).text).data).toEqual(['DEV-7'])
+
+  const { socket, state, result, closed } = connect()
+  expect(await result).toBe('aberto')
+  await vi.waitFor(() => expect(state.text).toContain('pronto'), 8000)
+  socket.send(JSON.stringify({ input: 'olá\r' }))
+  await vi.waitFor(() => expect(state.text).toContain('disseste: olá'), 5000)
+  await rpc('conversation.stop', { key: 'DEV-7' })
+  expect(await closed).toBe(4000)
+}, 20_000)
+
+test('uma mensagem inválida fecha a ligação', async () => {
+  const { socket, result, closed } = connect()
+  await result
+  socket.send('lixo')
+  expect([1008, 4000]).toContain(await closed)
 })

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test as base, type Locator, type Page } from '@playwright/test'
 import { startApp, type App } from '../server/app.ts'
+import { Conversations } from '../server/conversations.ts'
 import { SafeError } from '../server/errors.ts'
 import type { Services } from '../server/services.ts'
 import { SettingsStore } from '../server/settings.ts'
@@ -44,6 +45,8 @@ function createFakes() {
           : { ok: true, data: { number: 7, title: 'O PR', url: 'https://github.example/7', state: 'open', checks: { passing: 1, failing: 1, pending: 0 } } },
     }),
     openExternal: async (url) => void state.opened.push(url),
+    getRepositoryPath: () => import.meta.dirname,
+    getCurrentBranch: async () => 'feature/DEV-3-x',
   }
   return { state, services }
 }
@@ -53,7 +56,16 @@ const test = base.extend<{ app: App; fakes: Fakes; problems: string[] }>({
   fakes: async ({}, use) => use(createFakes()),
   app: async ({ fakes }, use) => {
     const dir = mkdtempSync(join(tmpdir(), 'devdex-'))
-    const app = await startApp({ distDir: 'dist', settings: new SettingsStore(join(dir, 'settings.json')), services: fakes.services })
+    const app = await startApp({
+      distDir: 'dist',
+      settings: new SettingsStore(join(dir, 'settings.json')),
+      services: fakes.services,
+      conversations: new Conversations({
+        dataDir: dir,
+        transcriptsDir: dir,
+        command: async () => ({ file: process.execPath, args: [join(import.meta.dirname, '..', 'tests', 'fake-claude.ts')] }),
+      }),
+    })
     await use(app)
     await app.close()
     rmSync(dir, { recursive: true, force: true })
@@ -218,4 +230,64 @@ test('sem token explica o que fazer e recupera ao atualizar', async ({ page, app
   await expect(list.getByRole('button', { name: 'DEV-3' })).toBeVisible()
   // O browser regista a resposta 503, que aqui é esperada.
   expect(problems.splice(0).every((text) => text.includes('503'))).toBe(true)
+})
+
+test('conversa com o Claude, muda de tarefa e volta', async ({ page, app }) => {
+  await open(page, app)
+  const list = area(page, 'Tarefas')
+  const claude = area(page, 'Claude')
+  const screen = claude.locator('.xterm-rows')
+  await list.getByRole('button', { name: 'DEV-3' }).click()
+  await expect(claude.getByRole('note')).toHaveCount(0)
+
+  await claude.getByRole('button', { name: 'Começar conversa' }).click()
+  await expect(screen).toContainText('pronto em e2e')
+  // Cor de 24 bits aplicada sem violar a CSP.
+  await expect(screen.getByText('pronto', { exact: true })).toHaveCSS('color', 'rgb(156, 224, 219)')
+  await expect(list.getByRole('button', { name: 'DEV-3' })).toContainText('Claude a correr')
+  await page.keyboard.type('primeira')
+  await page.keyboard.press('Enter')
+  await expect(screen).toContainText('disseste: primeira')
+
+  await list.getByRole('button', { name: 'DEV-1' }).click()
+  await expect(claude.getByRole('note')).toContainText('não é a branch da DEV-1')
+  await expect(claude.locator('.xterm')).toHaveCount(0)
+  await list.getByRole('button', { name: 'DEV-3' }).click()
+  await expect(screen).toContainText('disseste: primeira')
+
+  // Os atalhos continuam a ser do DevDex, e Ctrl+3 volta ao terminal.
+  await page.keyboard.press('Control+1')
+  await expect(list).toBeFocused()
+  await page.keyboard.press('Control+3')
+  await page.keyboard.type('segunda')
+  await page.keyboard.press('Enter')
+  await expect(screen).toContainText('disseste: segunda')
+
+  await page.reload()
+  await expect(screen).toContainText('disseste: segunda')
+  await claude.getByRole('button', { name: 'Parar' }).click()
+  await expect(claude.getByRole('button', { name: 'Começar conversa' })).toBeVisible()
+  await expect(screen).toContainText('disseste: segunda')
+  await expect(list.getByRole('button', { name: 'DEV-3' })).not.toContainText('Claude a correr')
+})
+
+test('o terminal acompanha a largura da coluna', async ({ page, app }) => {
+  await open(page, app)
+  const claude = area(page, 'Claude')
+  await area(page, 'Tarefas').getByRole('button', { name: 'DEV-3' }).click()
+  await claude.getByRole('button', { name: 'Começar conversa' }).click()
+  const screen = claude.locator('.xterm-rows')
+  await expect(screen).toContainText('pronto')
+  const columns = async (): Promise<number> => {
+    await claude.locator('.xterm-helper-textarea').focus()
+    await page.keyboard.type('tamanho')
+    await page.keyboard.press('Enter')
+    await page.waitForTimeout(300)
+    return Number([...(await screen.innerText()).matchAll(/tamanho: (\d+)x/g)].at(-1)?.[1])
+  }
+  const before = await columns()
+
+  await page.getByRole('separator', { name: 'Largura do Claude' }).focus()
+  for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowLeft')
+  await expect.poll(columns).toBeGreaterThan(before)
 })

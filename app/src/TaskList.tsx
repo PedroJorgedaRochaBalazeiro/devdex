@@ -9,11 +9,13 @@ function groupByStatus(tasks: TaskSummary[]): [string, TaskSummary[]][] {
 
 interface Props {
   result: RpcResult<TaskSummary[]> | null
+  /** Tarefas com uma conversa do Claude a correr. */
+  running: string[]
   selected: string | null
   onSelect: (key: string) => void
 }
 
-export function TaskList({ result, selected, onSelect }: Props) {
+export function TaskList({ result, running, selected, onSelect }: Props) {
   if (!result) return <p className="notice muted">A carregar as tarefas…</p>
   if (!result.ok) {
     return (
@@ -34,7 +36,10 @@ export function TaskList({ result, selected, onSelect }: Props) {
             {tasks.map((task) => (
               <li key={task.key}>
                 <button type="button" aria-current={task.key === selected} onClick={() => onSelect(task.key)}>
-                  <span className="task-key">{task.key}</span>
+                  <span className="task-key">
+                    {task.key}
+                    {running.includes(task.key) && <span className="running">Claude a correr</span>}
+                  </span>
                   <span>{task.summary}</span>
                   {task.repository && <span className="muted">{task.repository}</span>}
                 </button>

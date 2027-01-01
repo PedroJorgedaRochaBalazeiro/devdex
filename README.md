@@ -45,6 +45,16 @@ Precisa de um token do Jira próprio, com scopes e só de leitura (`read:jira-wo
 powershell -ExecutionPolicy Bypass -File scripts/Set-JiraToken.ps1 -ReadOnly
 ```
 
+### Conversa do Claude
+
+A coluna Claude tem uma conversa por tarefa, na pasta do projeto, que podes retomar depois de fechar o DevDex. Usa o comando `claude` com a tua conta e as tuas definições, incluindo o modo de permissões:
+
+```powershell
+winget install --id Anthropic.ClaudeCode --exact
+```
+
+O Claude só arranca quando carregas em **Começar conversa**. Na primeira vez, inicias sessão nessa coluna. Fechar o DevDex termina as conversas a correr.
+
 O servidor escuta apenas em `127.0.0.1` e cria um token novo a cada arranque. As definições ficam em `%LOCALAPPDATA%\DevDex`.
 
 ## Skills

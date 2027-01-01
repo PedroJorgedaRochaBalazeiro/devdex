@@ -15,6 +15,7 @@ Skills do Claude Code (PowerShell, em `skills` e `scripts`) e um IDE local (`app
 - Verificar com `npm run typecheck`, `npm test` e `npm run e2e` (usa o Edge instalado).
 - Pedidos da interface: acrescentar a `shared/rpc.ts` e a `createHandlers` em `server/app.ts`, validando sempre os parâmetros.
 - O IDE só lê o Jira, com `JIRA_READ_TOKEN`; nunca usar nele o token das skills (`JIRA_API_TOKEN`).
+- Conversas em `server/conversations.ts`; a interface nunca escolhe o programa nem os argumentos. Os testes usam `tests/fake-claude.ts`, nunca o `claude` real.
 - Segredos só no servidor. Ao utilizador, só mensagens de `SafeError`; os detalhes ficam na consola.
 - Não enfraquecer as verificações de Host, Origin, token e CSP.
 - O Smart App Control bloqueia executáveis não assinados: testar neste PC qualquer dependência nativa e nunca contornar a proteção.

@@ -18,5 +18,7 @@ export const AREAS: Record<AreaId, Area> = {
 export const areaElementId = (id: AreaId): string => `area-${id}`
 
 export function focusArea(id: AreaId): void {
-  document.getElementById(areaElementId(id))?.focus()
+  const area = document.getElementById(areaElementId(id))
+  // Com um terminal aberto, o foco vai para onde se escreve.
+  ;(area?.querySelector<HTMLElement>('.xterm-helper-textarea') ?? area)?.focus()
 }

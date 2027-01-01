@@ -407,3 +407,27 @@ pre {
   text-align: left;
   vertical-align: top;
 }
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: center;
+  padding: 6px 12px;
+}
+
+.warning {
+  color: #f2d08b;
+}
+
+.running {
+  margin-left: 8px;
+  color: #f2d08b;
+}
+
+.terminal {
+  flex: 1;
+  min-height: 0;
+  margin: 4px 0 4px 8px;
+  overflow: hidden;
+}

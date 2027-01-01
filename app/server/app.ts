@@ -3,10 +3,12 @@ import { readFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { extname, join, resolve, sep } from 'node:path'
-import type { RpcMethod, RpcMethods, RpcResult } from '../shared/rpc.ts'
+import { TERMINAL_PROTOCOL, type RpcMethod, type RpcMethods, type RpcResult } from '../shared/rpc.ts'
+import type { Conversations } from './conversations.ts'
 import { SafeError } from './errors.ts'
 import type { Services } from './services.ts'
 import { parseLayout, type SettingsStore } from './settings.ts'
+import { connectTerminal, createTerminalServer, parseSize } from './terminal.ts'
 
 const HOST = '127.0.0.1'
 const MAX_BODY = 64 * 1024
@@ -44,7 +46,13 @@ function taskKey(params: unknown): string {
   return key
 }
 
-function createHandlers(settings: SettingsStore, services: Services): Handlers {
+function repositoryName(params: unknown): string {
+  const repository = field(params, 'repository')
+  if (typeof repository !== 'string') throw new SafeError(400, 'Repositório inválido.')
+  return repository
+}
+
+function createHandlers({ settings, services, conversations }: AppOptions): Handlers {
   return {
     'layout.get': () => settings.layout,
     'layout.set': (params) => {
@@ -60,10 +68,22 @@ function createHandlers(settings: SettingsStore, services: Services): Handlers {
     },
     'tasks.list': () => services.listTasks(),
     'tasks.get': (params) => services.getTask(taskKey(params)),
-    'repository.state': (params) => {
-      const repository = field(params, 'repository')
-      if (typeof repository !== 'string') throw new SafeError(400, 'Repositório inválido.')
-      return services.getRepositoryState(repository, taskKey(params))
+    'repository.state': (params) => services.getRepositoryState(repositoryName(params), taskKey(params)),
+    'conversation.running': () => conversations.running(),
+    'conversation.get': async (params) => {
+      const key = taskKey(params)
+      const currentBranch = await services.getCurrentBranch(repositoryName(params))
+      const onTaskBranch = currentBranch?.startsWith(`feature/${key}-`) ?? false
+      return { status: conversations.status(key), currentBranch, onTaskBranch }
+    },
+    'conversation.start': async (params) => {
+      const path = services.getRepositoryPath(repositoryName(params))
+      await conversations.start(taskKey(params), path, field(params, 'fresh') === true)
+      return null
+    },
+    'conversation.stop': async (params) => {
+      await conversations.stop(taskKey(params))
+      return null
     },
     'external.open': async (params) => {
       const url = URL.parse(String(field(params, 'url')))
@@ -105,16 +125,23 @@ export interface App {
   close: () => Promise<void>
 }
 
-export async function startApp(options: { distDir: string; settings: SettingsStore; services: Services }): Promise<App> {
+export interface AppOptions {
+  distDir: string
+  settings: SettingsStore
+  services: Services
+  conversations: Conversations
+}
+
+export async function startApp(options: AppOptions): Promise<App> {
   const dist = resolve(options.distDir)
-  const handlers = createHandlers(options.settings, options.services)
+  const handlers = createHandlers(options)
   const token = randomBytes(32).toString('base64url')
-  const expected = Buffer.from(`Bearer ${token}`)
+  const expected = Buffer.from(token)
   const codes = new Map<string, number>()
   let origin = ''
 
-  function isAuthorized(request: IncomingMessage): boolean {
-    const received = Buffer.from(request.headers.authorization ?? '')
+  function isToken(value: string | undefined): boolean {
+    const received = Buffer.from(value ?? '')
     return received.length === expected.length && timingSafeEqual(received, expected)
   }
 
@@ -130,7 +157,7 @@ export async function startApp(options: { distDir: string; settings: SettingsSto
       if (expires === undefined || expires < Date.now()) throw new SafeError(401, 'Sessão inválida. Abre o DevDex outra vez.')
       return send(response, 200, { ok: true, data: { token } })
     }
-    if (!isAuthorized(request)) throw new SafeError(401, 'Sessão inválida. Abre o DevDex outra vez.')
+    if (!isToken(/^Bearer (.+)$/.exec(request.headers.authorization ?? '')?.[1])) throw new SafeError(401, 'Sessão inválida. Abre o DevDex outra vez.')
     if (path !== '/api/rpc') throw new SafeError(404, 'Pedido desconhecido.')
 
     const { method, params } = await readJson(request)
@@ -169,6 +196,26 @@ export async function startApp(options: { distDir: string; settings: SettingsSto
     })
   })
 
+  const terminals = createTerminalServer()
+  server.on('upgrade', (request, socket, head) => {
+    socket.on('error', () => socket.destroy())
+    const url = URL.parse(request.url ?? '', origin)
+    const [protocol, received] = (request.headers['sec-websocket-protocol'] ?? '').split(/,\s*/)
+    const key = url?.searchParams.get('key') ?? ''
+    const size = parseSize(Number(url?.searchParams.get('cols')), Number(url?.searchParams.get('rows')))
+    // As mesmas verificações dos pedidos: Host, Origin e token.
+    const allowed =
+      `http://${request.headers.host}` === origin &&
+      request.headers.origin === origin &&
+      protocol === TERMINAL_PROTOCOL &&
+      isToken(received)
+    if (!allowed || url?.pathname !== '/terminal' || !TASK_KEY.test(key) || !size) {
+      socket.end(`HTTP/1.1 ${allowed ? '400 Bad Request' : '403 Forbidden'}\r\nConnection: close\r\n\r\n`)
+      return
+    }
+    terminals.handleUpgrade(request, socket, head, (client) => connectTerminal(client, options.conversations, key, size))
+  })
+
   await new Promise<void>((done, fail) => {
     server.once('error', fail)
     server.listen(0, HOST, done)
@@ -184,10 +231,13 @@ export async function startApp(options: { distDir: string; settings: SettingsSto
       codes.set(code, now + CODE_LIFETIME)
       return `${origin}/#code=${code}`
     },
-    close: () =>
-      new Promise((done) => {
+    close: async () => {
+      await options.conversations.close()
+      for (const client of terminals.clients) client.terminate()
+      await new Promise<void>((done) => {
         server.close(() => done())
         server.closeAllConnections()
-      }),
+      })
+    },
   }
 }
