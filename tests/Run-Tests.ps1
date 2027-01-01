@@ -54,7 +54,7 @@ try {
         param($Uri, $Method, $Headers, $TimeoutSec, $Body, $ContentType)
         if ($Method -eq 'POST') { $mock.posts += [Text.Encoding]::UTF8.GetString($Body); return [pscustomobject]@{ key = 'DEV-9' } }
         $json = switch -Regex ($Uri) {
-            '/project/DEV$' { '{"issueTypes":[{"id":"1","name":"Tarefa"},{"id":"3","name":"Épico","hierarchyLevel":1}' + $(if ($mock.bug) { ',{"id":"2","name":"Bug"}' }) + ']}' }
+            '/project/DEV$' { '{"issueTypes":[{"id":"1","name":"Tarefa"},{"id":"3","name":"Épico","hierarchyLevel":1}' + $(if ($mock.bug) { ",{`"id`":`"2`",`"name`":`"$($mock.bug)`"}" }) + ']}' }
             'nextPageToken' { '{"issues":[{"key":"DEV-2","fields":{"summary":"' + $mock.open + '"}}]}'; break }
             '/search/jql' { '{"issues":[{"key":"DEV-1","fields":{"summary":"Primeira"}}],"nextPageToken":"p2"}' }
             '/myself$' { '{"accountId":"eu","displayName":"Teste"}' }
@@ -92,8 +92,10 @@ try {
     Assert 'sem épico, avisa e lista os que há' (((& $new -Spec $spec) -join "`n") -match 'AVISO: sem épico[^\n]*\n  DEV-1 Primeira')
     $task.type = 'Bug'; $task.sections = @{ problema = 'Falha'; passos = '1. abrir'; atual = 'erro'; esperado = 'ok' }; Save-Spec
     Assert 'explica quando falta o tipo Bug' ((Get-ErrorText { & $new -Spec $spec }) -match 'não tem o tipo Bug')
-    $mock.bug = $true
-    Assert 'pré-visualiza um Bug' (((& $new -Spec $spec) -join "`n") -match 'Passos para reproduzir')
+    foreach ($name in 'Bug', 'Problema') {
+        $mock.bug = $name
+        Assert "pré-visualiza um Bug chamado $name" (((& $new -Spec $spec) -join "`n") -match 'Passos para reproduzir')
+    }
     $read = (& "$temp\alvo\task-analyse\scripts\Get-JiraTask.ps1" -Key dev-9) -join "`n"
     Assert 'lê a tarefa, os comentários e o repositório' ($read -match '# DEV-9: Título' -and $read -match 'Boa ideia' -and $read -match 'Repositório local: .*\\repo\\skills\n' -and $mock.posts.Count -eq 1)
 

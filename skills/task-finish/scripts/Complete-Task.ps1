@@ -90,5 +90,7 @@ if ($github.issue) {
 }
 Move-JiraTask -Key $Key -To done -Config $config
 $null = Invoke-Git $repo 'switch', '--quiet', $base
-$null = Invoke-Git $repo 'pull', '--quiet', '--ff-only', '--prune', 'origin', $base
+# Separado do pull: com uma branch indicada, o --prune só limparia essa.
+$null = Invoke-Git $repo 'fetch', '--quiet', '--prune', 'origin'
+$null = Invoke-Git $repo 'pull', '--quiet', '--ff-only', 'origin', $base
 "Git: na $base, atualizada"
