@@ -579,3 +579,39 @@ button.small[aria-pressed='true'] {
 .change[data-status='deleted'] {
   color: var(--danger);
 }
+
+.code-doc {
+  max-width: 520px;
+  max-height: 260px;
+  padding: 6px 10px;
+  overflow: auto;
+  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+.tests {
+  padding: 0 12px 12px;
+}
+
+.tests .notice {
+  padding: 8px 0;
+}
+
+.tests ul {
+  list-style: none;
+}
+
+.tests summary {
+  padding: 2px 0;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.tests pre {
+  margin: 6px 0;
+  padding: 8px;
+  border-radius: 6px;
+  overflow-x: auto;
+  background: var(--raised);
+}

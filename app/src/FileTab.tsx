@@ -4,6 +4,7 @@ import { basicSetup } from 'codemirror'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FileContent } from '../shared/rpc.ts'
 import { appearance, blameGutter, languageFor } from './codeMirror.ts'
+import { isPython, pythonSupport } from './pythonEditor.ts'
 import { rpc } from './rpc.ts'
 import { usePolling } from './usePolling.ts'
 
@@ -16,9 +17,10 @@ interface Props {
   /** Linha a mostrar. Um objeto novo volta a saltar para lá. */
   target: { line: number } | null
   onDirty: (dirty: boolean) => void
+  onOpenFile: (path: string, line: number) => void
 }
 
-export function FileTab({ repository, path, active, target, onDirty }: Props) {
+export function FileTab({ repository, path, active, target, onDirty, onOpenFile }: Props) {
   const container = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView>(null)
   const blameSlot = useRef(new Compartment())
@@ -27,12 +29,15 @@ export function FileTab({ repository, path, active, target, onDirty }: Props) {
   const busy = useRef(false)
   const notifyDirty = useRef(onDirty)
   notifyDirty.current = onDirty
+  const openFile = useRef(onOpenFile)
+  openFile.current = onOpenFile
 
   const [loaded, setLoaded] = useState(false)
   const [savedVersion, setSavedVersion] = useState('')
   const [readOnly, setReadOnly] = useState<string | null>(null)
   const [dirty, setDirty] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [message, setMessage] = useState<string | null>(null)
   const [onDisk, setOnDisk] = useState<FileContent | null>(null)
   const [showBlame, setShowBlame] = useState(false)
 
@@ -69,6 +74,9 @@ export function FileTab({ repository, path, active, target, onDirty }: Props) {
             blameSlot.current.of([]),
             basicSetup,
             languageFor(path),
+            isPython(path)
+              ? pythonSupport({ repository, path, onMessage: setMessage, onOpen: (file, line) => openFile.current(file, line) })
+              : [],
             appearance,
             EditorState.readOnly.of(file.readOnly !== null),
             EditorView.contentAttributes.of({ 'aria-label': path }),
@@ -179,6 +187,11 @@ export function FileTab({ repository, path, active, target, onDirty }: Props) {
       {error && (
         <p className="notice error" role="alert">
           {error}
+        </p>
+      )}
+      {message && (
+        <p className="notice muted" role="status">
+          {message}
         </p>
       )}
       {readOnly && <p className="notice warning">{readOnly}</p>}

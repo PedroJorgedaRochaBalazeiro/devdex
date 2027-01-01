@@ -7,6 +7,7 @@ import { startApp, type App } from '../server/app.ts'
 import { Conversations } from '../server/conversations.ts'
 import { SafeError } from '../server/errors.ts'
 import type { Services } from '../server/services.ts'
+import { PythonSupport } from '../server/python.ts'
 import { SettingsStore } from '../server/settings.ts'
 import type { AdfNode, TaskSummary } from '../shared/rpc.ts'
 
@@ -30,6 +31,8 @@ const DESCRIPTION: AdfNode = {
     ] },
   ],
 }
+
+const PYTHON = join(import.meta.dirname, '..', '.venv', 'Scripts', 'python.exe')
 
 function createRepository(path: string): void {
   const git = (...args: string[]) => execFileSync('git', ['-C', path, ...args], { stdio: 'pipe' })
@@ -81,6 +84,7 @@ const test = base.extend<{ app: App; fakes: Fakes; problems: string[] }>({
         transcriptsDir: dir,
         command: async () => ({ file: process.execPath, args: [join(import.meta.dirname, '..', 'tests', 'fake-claude.ts')] }),
       }),
+      python: new PythonSupport((root) => (root.endsWith('projeto') ? PYTHON : null)),
     })
     await use(app)
     await app.close()
@@ -109,7 +113,7 @@ const width = async (locator: Locator): Promise<number> => (await locator.boundi
 test('abre com o layout, o tema e sem o código no endereço', async ({ page, app }) => {
   await open(page, app)
 
-  for (const name of ['Explorador', 'Editor', 'Claude', 'Painel']) await expect(area(page, name)).toBeVisible()
+  for (const name of ['Explorador', 'Editor', 'Claude', 'Testes']) await expect(area(page, name)).toBeVisible()
   await expect(page.locator(':root')).toHaveCSS('background-color', 'rgb(0, 0, 32)')
   await expect(page.getByRole('heading', { name: 'DevDex' })).toHaveCSS('color', 'rgb(156, 224, 219)')
   expect(new URL(page.url()).hash).toBe('')
@@ -138,7 +142,7 @@ test('Ctrl+P procura e leva à área escolhida', async ({ page, app }) => {
   await page.keyboard.press('ArrowUp')
   await page.keyboard.press('Enter')
   await expect(palette).toBeHidden()
-  await expect(area(page, 'Painel')).toBeFocused()
+  await expect(area(page, 'Testes')).toBeFocused()
 
   await page.keyboard.press('Control+p')
   await page.keyboard.press('Escape')
@@ -152,7 +156,7 @@ test('Ctrl+P procura e leva à área escolhida', async ({ page, app }) => {
 test('os tamanhos mudam com rato e teclado e ficam guardados', async ({ page, app }) => {
   await open(page, app)
   const tasks = area(page, 'Explorador')
-  const panel = area(page, 'Painel')
+  const panel = area(page, 'Testes')
   const saved = () => page.waitForResponse((response) => response.request().postData()?.includes('layout.set') ?? false)
 
   for (const separator of await page.getByRole('separator').all()) {
@@ -428,4 +432,45 @@ test('mostra as diferenças e quem alterou cada linha', async ({ page, app, fake
   await expect(blame).toContainText('Autora')
   await expect(blame).toContainText('Por guardar em commit')
   await expect(blame.getByTitle('Somar dois números')).toBeVisible()
+})
+
+test('assinala erros, sugere e vai à definição em Python', async ({ page, app, fakes }) => {
+  writeFileSync(join(fakes.state.root, 'projeto', 'usa.py'), 'from src.contas import soma\n\nsoma(1, 2).nada\n')
+  const { explorer, editor, code } = await openProject(page, app)
+  await explorer.getByRole('button', { name: 'usa.py' }).click()
+  const wrong = editor.locator('.cm-lintRange-error')
+  await expect(wrong).toHaveText('nada', { timeout: 20_000 })
+  await expect(wrong).toHaveCSS('background-image', 'none')
+  await wrong.hover()
+  await expect(page.locator('.cm-tooltip-lint')).toContainText('nada')
+
+  await code.press('Control+End')
+  await page.keyboard.type('so')
+  await expect(page.getByRole('option', { name: 'soma' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.keyboard.type('ma')
+  await page.keyboard.press('F12')
+  await expect(editor.getByRole('tab', { name: 'contas.py' })).toHaveAttribute('aria-selected', 'true')
+  await expect(editor.locator('.cm-activeLine:visible')).toContainText('def soma')
+})
+
+test('corre os testes do projeto e abre a linha que falhou', async ({ page, app, fakes }) => {
+  writeFileSync(join(fakes.state.root, 'projeto', 'test_x.py'), 'def test_bem():\n    pass\n\ndef test_mal():\n    assert 1 == 2\n')
+  const { explorer, editor } = await openProject(page, app)
+  const tests = area(page, 'Testes')
+  await expect(tests).toContainText('base de dados de desenvolvimento')
+  await expect(tests.getByRole('button', { name: 'Ficheiro aberto' })).toBeDisabled()
+  await tests.getByRole('button', { name: 'Correr todos' }).click()
+  await expect(tests.getByRole('status')).toHaveText('Há testes a falhar.', { timeout: 20_000 })
+  await expect(tests).toContainText('1 falhou')
+  await expect(tests).toContainText('1 passou')
+
+  await tests.locator('summary', { hasText: 'test_x.py::test_mal' }).click()
+  await tests.getByRole('button', { name: 'Abrir test_x.py, linha 5' }).click()
+  await expect(editor.locator('.cm-activeLine')).toContainText('assert 1 == 2')
+  await expect(tests.getByRole('button', { name: 'Ficheiro aberto' })).toBeEnabled()
+
+  await explorer.getByRole('button', { name: 'Tarefas' }).click()
+  await explorer.getByRole('button', { name: 'DEV-4' }).click()
+  await expect(tests).toContainText('não tem um ambiente Python')
 })
