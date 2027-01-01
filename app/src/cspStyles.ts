@@ -1,5 +1,6 @@
 /**
- * O xterm cria elementos <style> e atributos style, que a CSP bloqueia, e usa sempre o
+ * O xterm e o CodeMirror criam elementos <style>, e o xterm também atributos style, que a
+ * CSP bloqueia. O xterm usa sempre o
  * documento global (a opção documentOverride não chega a todo o lado). Aqui, esses estilos
  * passam por vias que a CSP permite: folhas construídas em JavaScript e propriedades de
  * estilo. Assim não é preciso enfraquecer a CSP.

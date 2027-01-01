@@ -129,7 +129,8 @@ test('guarda e devolve os tamanhos', async () => {
 test('recusa dados inválidos, métodos desconhecidos e pedidos enormes', async () => {
   expect((await rpc('layout.set', { columns: {} })).status).toBe(400)
   expect((await rpc('constructor')).status).toBe(404)
-  expect((await rpc('layout.set', 'x'.repeat(70_000))).status).toBe(413)
+  expect((await rpc('layout.set', null, { 'content-length': '9000000' })).status).toBe(413)
+  expect((await exchange('x'.repeat(2000))).status).toBe(413)
 })
 
 test('guarda a tarefa escolhida e recusa chaves inválidas', async () => {

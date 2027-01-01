@@ -3,15 +3,19 @@ import { readFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { extname, join, resolve, sep } from 'node:path'
-import { TERMINAL_PROTOCOL, type RpcMethod, type RpcMethods, type RpcResult } from '../shared/rpc.ts'
+import { TERMINAL_PROTOCOL, type ChangeScope, type RpcMethod, type RpcMethods, type RpcResult } from '../shared/rpc.ts'
 import type { Conversations } from './conversations.ts'
 import { SafeError } from './errors.ts'
+import { ProjectFiles } from './files.ts'
+import { run } from './process.ts'
 import type { Services } from './services.ts'
 import { parseLayout, type SettingsStore } from './settings.ts'
 import { connectTerminal, createTerminalServer, parseSize } from './terminal.ts'
 
 const HOST = '127.0.0.1'
-const MAX_BODY = 64 * 1024
+// Cabe um ficheiro de 1 MB, mesmo com todos os caracteres escapados em JSON.
+const MAX_BODY = 8 * 1024 * 1024
+const MAX_SESSION_BODY = 1024
 const CODE_LIFETIME = 60_000
 
 const SECURITY_HEADERS = {
@@ -52,7 +56,26 @@ function repositoryName(params: unknown): string {
   return repository
 }
 
+function text(params: unknown, name: string): string {
+  const value = field(params, name)
+  if (typeof value !== 'string') throw new SafeError(400, 'Pedido inválido.')
+  return value
+}
+
+function changeScope(params: unknown): ChangeScope {
+  const scope = field(params, 'scope')
+  if (scope !== 'task' && scope !== 'uncommitted') throw new SafeError(400, 'Pedido inválido.')
+  return scope
+}
+
+function searchText(params: unknown): string {
+  const query = text(params, 'query').trim()
+  if (query.length < 2 || query.length > 200 || /[\0\r\n]/.test(query)) throw new SafeError(400, 'Escreve entre 2 e 200 caracteres.')
+  return query
+}
+
 function createHandlers({ settings, services, conversations }: AppOptions): Handlers {
+  const files = (params: unknown): ProjectFiles => new ProjectFiles(run, services.getRepositoryPath(repositoryName(params)))
   return {
     'layout.get': () => settings.layout,
     'layout.set': (params) => {
@@ -69,6 +92,13 @@ function createHandlers({ settings, services, conversations }: AppOptions): Hand
     'tasks.list': () => services.listTasks(),
     'tasks.get': (params) => services.getTask(taskKey(params)),
     'repository.state': (params) => services.getRepositoryState(repositoryName(params), taskKey(params)),
+    'files.list': (params) => files(params).list(),
+    'files.read': (params) => files(params).read(text(params, 'path')),
+    'files.write': (params) => files(params).write(text(params, 'path'), text(params, 'content'), text(params, 'version')),
+    'files.search': (params) => files(params).search(searchText(params)),
+    'files.blame': (params) => files(params).blame(text(params, 'path')),
+    'changes.list': (params) => files(params).changes(changeScope(params)),
+    'changes.diff': (params) => files(params).diff(changeScope(params), text(params, 'path')),
     'conversation.running': () => conversations.running(),
     'conversation.get': async (params) => {
       const key = taskKey(params)
@@ -95,13 +125,14 @@ function createHandlers({ settings, services, conversations }: AppOptions): Hand
   }
 }
 
-async function readJson(request: IncomingMessage): Promise<Record<string, unknown>> {
+async function readJson(request: IncomingMessage, limit = MAX_BODY): Promise<Record<string, unknown>> {
   if (request.headers['content-type'] !== 'application/json') throw new SafeError(415, 'Pedido inválido.')
+  if (Number(request.headers['content-length']) > limit) throw new SafeError(413, 'Pedido demasiado grande.')
   const chunks: Buffer[] = []
   let size = 0
   for await (const chunk of request as AsyncIterable<Buffer>) {
     size += chunk.length
-    if (size > MAX_BODY) throw new SafeError(413, 'Pedido demasiado grande.')
+    if (size > limit) throw new SafeError(413, 'Pedido demasiado grande.')
     chunks.push(chunk)
   }
   let body: unknown
@@ -151,7 +182,7 @@ export async function startApp(options: AppOptions): Promise<App> {
     if (request.headers.origin !== origin) throw new SafeError(403, 'Origem recusada.')
 
     if (path === '/api/session') {
-      const { code } = await readJson(request)
+      const { code } = await readJson(request, MAX_SESSION_BODY)
       const expires = typeof code === 'string' ? codes.get(code) : undefined
       if (typeof code === 'string') codes.delete(code)
       if (expires === undefined || expires < Date.now()) throw new SafeError(401, 'Sessão inválida. Abre o DevDex outra vez.')

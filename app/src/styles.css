@@ -431,3 +431,151 @@ pre {
   margin: 4px 0 4px 8px;
   overflow: hidden;
 }
+
+[hidden] {
+  display: none !important;
+}
+
+.views,
+.tabs {
+  display: flex;
+  flex-shrink: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  border-bottom: 1px solid var(--line);
+}
+
+.views button,
+.tab button {
+  padding: 5px 9px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--muted);
+  background: none;
+  cursor: pointer;
+}
+
+.views button:hover,
+.tab button:hover {
+  color: var(--text);
+}
+
+.views button[aria-pressed='true'],
+.tab button[aria-selected='true'] {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+}
+
+.tab {
+  display: flex;
+  border-right: 1px solid var(--line);
+}
+
+.tab[data-active='true'] {
+  background: var(--raised);
+}
+
+.tab .tab-close {
+  padding-left: 0;
+}
+
+.tab-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+button.small[aria-pressed='true'] {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.choices {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.code {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.toolbar select,
+.toolbar input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+}
+
+.tree {
+  padding-bottom: 12px;
+}
+
+.tree ul {
+  list-style: none;
+}
+
+.tree li ul {
+  padding-left: 14px;
+}
+
+.tree h3 {
+  padding: 8px 12px 2px;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+
+.tree button {
+  display: block;
+  width: 100%;
+  padding: 2px 12px;
+  border: 0;
+  overflow: hidden;
+  font: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  background: none;
+  cursor: pointer;
+}
+
+.tree button:hover {
+  background: var(--raised);
+}
+
+.change {
+  display: inline-block;
+  width: 1em;
+  font-weight: 600;
+  color: #f2d08b;
+}
+
+.change[data-status='added'] {
+  color: var(--accent);
+}
+
+.change[data-status='deleted'] {
+  color: var(--danger);
+}

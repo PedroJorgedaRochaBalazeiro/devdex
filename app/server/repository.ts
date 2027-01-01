@@ -5,8 +5,8 @@ import { SafeError } from './errors.ts'
 import type { Run } from './process.ts'
 
 // Só leitura: sem bloquear o índice e sem correr programas definidos na configuração do repositório.
-const GIT_ENV = { GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' }
-const GIT_ARGS = ['-c', 'core.fsmonitor=false']
+export const GIT_ENV = { GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' }
+export const GIT_ARGS = ['-c', 'core.fsmonitor=false']
 
 export async function readCurrentBranch(run: Run, path: string): Promise<string | null> {
   try {
