@@ -59,6 +59,13 @@ const theme = EditorView.theme(
     '.cm-deletedChunk': { backgroundColor: '#ff9d9d1f !important' },
     '.cm-changedText': { background: '#9ce0db40 !important' },
     '.cm-deletedText, .cm-deletedChunk .cm-deletedText': { background: '#ff9d9d40 !important' },
+    // Os desenhos de origem são endereços data:, que a CSP bloqueia.
+    '.cm-lintRange-error, .cm-lintRange-warning, .cm-lintRange-info, .cm-lintRange-hint': { backgroundImage: 'none', paddingBottom: '0' },
+    '.cm-lintRange-error': { textDecoration: 'underline wavy var(--danger)' },
+    '.cm-lintRange-warning': { textDecoration: 'underline wavy #f2d08b' },
+    '.cm-lintRange-info': { textDecoration: 'underline dotted var(--muted)' },
+    '.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]': { color: 'var(--text)', backgroundColor: '#3a3a80' },
+    '.cm-completionInfo': { maxWidth: '420px' },
     '.cm-collapsedLines': { color: 'var(--muted)', background: 'var(--raised)' },
     '.cm-blame': { maxWidth: '190px', fontSize: '11px' },
     '.cm-blame .cm-gutterElement': { padding: '0 8px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },

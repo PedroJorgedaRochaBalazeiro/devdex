@@ -10,7 +10,7 @@ interface Props {
   onSelect: (id: string) => void
   onClose: (id: string) => void
   onDirty: (id: string, dirty: boolean) => void
-  onOpenFile: (repository: string, path: string) => void
+  onOpenFile: (repository: string, path: string, line?: number) => void
   /** Conteúdo do primeiro separador, que nunca se fecha. */
   children: ReactNode
 }
@@ -54,6 +54,7 @@ export function EditorTabs({ tabs, active, dirty, onSelect, onClose, onDirty, on
               target={tab.target}
               active={tab.id === active}
               onDirty={(value) => onDirty(tab.id, value)}
+              onOpenFile={(path, line) => onOpenFile(tab.repository, path, line)}
             />
           ) : (
             <DiffTab

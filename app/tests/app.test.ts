@@ -7,6 +7,7 @@ import { WebSocket } from 'ws'
 import { startApp, type App } from '../server/app.ts'
 import { Conversations } from '../server/conversations.ts'
 import { SettingsStore } from '../server/settings.ts'
+import { PythonSupport } from '../server/python.ts'
 import type { Services } from '../server/services.ts'
 import { DEFAULT_LAYOUT } from '../shared/rpc.ts'
 
@@ -68,6 +69,7 @@ beforeAll(async () => {
     settings: new SettingsStore(join(dir, 'settings.json')),
     services,
     conversations: new Conversations({ dataDir: dir, transcriptsDir: dir, command: async () => fakeClaude }),
+    python: new PythonSupport(),
   })
   const url = new URL(app.createLaunchUrl())
   origin = url.origin
@@ -214,4 +216,21 @@ test('uma mensagem inválida fecha a ligação', async () => {
   await result
   socket.send('lixo')
   expect([1008, 4000]).toContain(await closed)
+})
+
+test('o apoio ao Python recusa pedidos que não sejam de Python', async () => {
+  const code = { repository: 'app', path: 'a.py', content: '', position: { line: 0, character: 0 } }
+  for (const [method, params] of [
+    ['python.problems', { ...code, path: '.env' }],
+    ['python.hover', { ...code, position: { line: -1, character: 0 } }],
+    ['python.complete', { ...code, position: null }],
+    ['python.describe', { repository: 'app', batch: 'x', index: 0 }],
+    ['tests.start', { repository: 'app', target: '--pdb' }],
+    ['tests.start', { repository: 'app', target: 'file', path: '--co' }],
+  ] as const) {
+    expect((await rpc(method, params)).status, method).toBe(400)
+  }
+  const reply = await rpc('tests.start', { repository: 'app', target: 'all' })
+  expect(reply.status).toBe(409)
+  expect(reply.text).toContain('não tem um ambiente Python')
 })

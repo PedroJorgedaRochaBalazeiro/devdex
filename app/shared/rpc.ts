@@ -107,6 +107,51 @@ export interface Blame {
   lines: string[]
 }
 
+/** Linha e coluna a contar do zero, em unidades UTF-16, como no Pyright e no editor. */
+export interface TextPosition {
+  line: number
+  character: number
+}
+
+export interface CodeProblem {
+  start: TextPosition
+  end: TextPosition
+  severity: 'error' | 'warning' | 'info'
+  message: string
+  rule: string | null
+}
+
+export interface Completions {
+  /** Identifica a lista, para pedir depois a documentação de um item. */
+  batch: number
+  items: { label: string; kind: number; sortText: string }[]
+}
+
+export type Definition = { found: 'inside'; path: string; line: number } | { found: 'outside' | 'none' }
+
+export interface TestResult {
+  id: string
+  outcome: 'passed' | 'failed' | 'skipped' | 'error'
+  path: string | null
+  line: number | null
+  message: string
+}
+
+export interface TestRun {
+  status: 'idle' | 'running' | 'finished'
+  /** Resultado geral, ou a razão para não se poder correr. */
+  summary: string | null
+  total: number | null
+  results: TestResult[]
+  output: string
+}
+
+interface CodeParams {
+  repository: string
+  path: string
+  content: string
+}
+
 /** O token segue como subprotocolo: um WebSocket do browser não aceita cabeçalhos. */
 export const TERMINAL_PROTOCOL = 'devdex'
 export const TERMINAL_CLOSED = { ended: 4000, replaced: 4001 } as const
@@ -128,6 +173,14 @@ export interface RpcMethods {
   'files.blame': { params: { repository: string; path: string }; data: Blame }
   'changes.list': { params: { repository: string; scope: ChangeScope }; data: ChangedFile[] }
   'changes.diff': { params: { repository: string; scope: ChangeScope; path: string }; data: FileDiff }
+  'python.problems': { params: CodeParams; data: CodeProblem[] }
+  'python.complete': { params: CodeParams & { position: TextPosition }; data: Completions }
+  'python.describe': { params: { repository: string; batch: number; index: number }; data: string | null }
+  'python.hover': { params: CodeParams & { position: TextPosition }; data: string | null }
+  'python.definition': { params: CodeParams & { position: TextPosition }; data: Definition }
+  'tests.start': { params: { repository: string; target: 'all' | 'failed' } | { repository: string; target: 'file'; path: string }; data: null }
+  'tests.state': { params: { repository: string }; data: TestRun }
+  'tests.stop': { params: { repository: string }; data: null }
   'conversation.running': { params: null; data: string[] }
   'conversation.get': { params: { repository: string; key: string }; data: Conversation }
   'conversation.start': { params: { repository: string; key: string; fresh: boolean }; data: null }

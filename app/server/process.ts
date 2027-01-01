@@ -33,3 +33,8 @@ export async function readUserVariable(name: string): Promise<string | undefined
 export async function openInBrowser(url: string): Promise<void> {
   await run(system32('rundll32.exe'), ['url.dll,FileProtocolHandler', url])
 }
+
+/** Termina um processo e tudo o que ele arrancou. */
+export async function killTree(pid: number): Promise<void> {
+  await run(system32('taskkill.exe'), ['/PID', String(pid), '/T', '/F'])
+}

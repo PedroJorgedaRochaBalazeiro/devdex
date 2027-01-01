@@ -8,8 +8,10 @@ import { ConversationView } from './ConversationView.tsx'
 import { Palette } from './Palette.tsx'
 import { rpc } from './rpc.ts'
 import { diffTab, fileTab, TASK_TAB, type Tab } from './tabs.ts'
+import { isPython } from './pythonEditor.ts'
 import { TaskList } from './TaskList.tsx'
 import { TaskView } from './TaskView.tsx'
+import { TestsPanel } from './TestsPanel.tsx'
 import { useLoad } from './useLoad.ts'
 
 const SAVE_DELAY = 200
@@ -53,6 +55,7 @@ export function App({ initialLayout, initialTask }: { initialLayout: Layout; ini
   const [tabs, setTabs] = useState<Tab[]>([])
   const [activeTab, setActiveTab] = useState(TASK_TAB)
   const [dirty, setDirty] = useState<ReadonlySet<string>>(new Set())
+  const activePath = tabs.find(({ id }) => id === activeTab)?.path
   const layout = useRef(initialLayout)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
 
@@ -218,7 +221,7 @@ export function App({ initialLayout, initialTask }: { initialLayout: Layout; ini
                     onSelect={setActiveTab}
                     onClose={closeTab}
                     onDirty={markDirty}
-                    onOpenFile={(project, path) => openTab(fileTab(project, path))}
+                    onOpenFile={(project, path, line) => openTab(fileTab(project, path, line))}
                   >
                     {selected ? (
                       <TaskView key={selected} taskKey={selected} round={round} />
@@ -252,7 +255,18 @@ export function App({ initialLayout, initialTask }: { initialLayout: Layout; ini
           </Panel>
           <Separator className="separator" aria-label="Altura do painel" />
           <Panel id="panel" minSize={90}>
-            <AreaView area={AREAS.panel} />
+            <AreaView area={AREAS.panel}>
+              {repository ? (
+                <TestsPanel
+                  key={repository}
+                  repository={repository}
+                  activeFile={activePath && isPython(activePath) ? activePath : null}
+                  onOpen={openFile}
+                />
+              ) : (
+                <p className="notice muted">Escolhe uma tarefa com um repositório local para correres os testes dele.</p>
+              )}
+            </AreaView>
           </Panel>
         </Group>
       </main>

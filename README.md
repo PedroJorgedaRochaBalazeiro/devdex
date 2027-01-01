@@ -39,6 +39,7 @@ Abre numa janela própria do Microsoft Edge e termina quando a fechas. Requer No
 | `Ctrl+Shift+F` | Procura texto no projeto |
 | `Ctrl+S` | Guarda o ficheiro |
 | `Ctrl+F` | Procura no ficheiro aberto |
+| `F12` | Vai à definição, em Python |
 
 Mostra as tuas tarefas do Jira e, em cada uma, o PR e o estado da branch. Não altera nada no Jira, no GitHub nem no Git. O repositório de uma tarefa é indicado por uma etiqueta com o nome da pasta do projeto.
 
@@ -53,6 +54,12 @@ powershell -ExecutionPolicy Bypass -File scripts/Set-JiraToken.ps1 -ReadOnly
 O explorador mostra os ficheiros do projeto da tarefa, as alterações e a pesquisa. Abre um ficheiro para o editares, ou uma alteração para veres as diferenças; **Blame** mostra quem alterou cada linha.
 
 Os ficheiros ignorados pelo Git, os `.env` e as chaves não aparecem nem se abrem. Se um ficheiro mudar no disco enquanto o editas, o DevDex pergunta antes de escrever por cima.
+
+### Python
+
+Nos ficheiros Python há sugestões ao escrever, erros assinalados e informação ao passar o rato. O painel **Testes** corre o pytest e abre a linha que falhou.
+
+Usa o ambiente do projeto, em `.venv` ou `venv`. Os testes só correm quando carregas num botão, porque podem alterar a base de dados de desenvolvimento.
 
 ### Conversa do Claude
 

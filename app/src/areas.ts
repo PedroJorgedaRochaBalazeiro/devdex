@@ -12,7 +12,7 @@ export const AREAS: Record<AreaId, Area> = {
   tasks: { id: 'tasks', title: 'Explorador', digit: '1', description: 'As tuas tarefas e os ficheiros do projeto.' },
   editor: { id: 'editor', title: 'Editor', digit: '2', description: 'Ficheiros, pesquisa e diferenças do projeto atual.' },
   assistant: { id: 'assistant', title: 'Claude', digit: '3', description: 'Uma conversa por tarefa, que continua onde ficou.' },
-  panel: { id: 'panel', title: 'Painel', description: 'Terminal, testes e consola de base de dados.' },
+  panel: { id: 'panel', title: 'Testes', description: 'Testes do projeto atual.' },
 }
 
 export const areaElementId = (id: AreaId): string => `area-${id}`
