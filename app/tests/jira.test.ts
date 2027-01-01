@@ -11,7 +11,7 @@ beforeAll(() => {
   root = mkdtempSync(join(tmpdir(), 'devdex-'))
   for (const name of ['app', 'outra']) mkdirSync(join(root, name, '.git'), { recursive: true })
   mkdirSync(join(root, 'sem-git'))
-  config = { site: 'https://exemplo.atlassian.net', cloudId: 'nuvem', projectKey: 'DEV', projectsRoot: root }
+  config = { site: 'https://exemplo.atlassian.net', cloudId: 'nuvem', projectKey: 'DEV', projects: { outra: 'JOB', 'sem-git': 'DEV' }, projectsRoot: root }
 })
 afterAll(() => rmSync(root, { recursive: true, force: true }))
 
@@ -57,6 +57,16 @@ test('lê todas as páginas, só com o token de leitura e pelo gateway', async (
   }
 })
 
+test('procura em todos os projetos, sem as concluídas', async () => {
+  const { jira, calls } = setup(() => ({ body: { issues: [issue('JOB-1'), issue('JOB-2', ['app']), issue('DEV-3')] } }))
+
+  expect((await jira.list()).map(({ repository }) => repository)).toEqual(['outra', 'app', null])
+  const jql = calls[0]!.url.searchParams.get('jql')!
+  expect(jql).toContain('project IN ("DEV", "JOB")')
+  expect(jql).toContain('statusCategory != Done')
+  expect(jql).not.toContain(' OR ')
+})
+
 test('sem token de leitura não recorre ao de escrita', async () => {
   const { jira, calls } = setup(() => ({}), { JIRA_EMAIL: 'eu@example.com', JIRA_API_TOKEN: 'escrita' })
 
@@ -77,6 +87,7 @@ test('uma lista vazia com sessão válida é aceite', async () => {
 })
 
 test.each([
+  [400, 'Confirma se os projetos'],
   [401, 'recusou o token'],
   [404, 'não encontrada'],
   [500, 'erro (500)'],

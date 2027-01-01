@@ -54,6 +54,8 @@ export function App({ initialLayout, initialTask }: { initialLayout: Layout; ini
   const tasks = useLoad(loadTasks)
   const running = useLoad(loadRunning)
   const current = tasks.result?.ok ? tasks.result.data.find(({ key }) => key === selected) : undefined
+  // Uma tarefa entretanto concluída sai da lista e deixa de ser a atual.
+  const shown = tasks.result?.ok && !current ? null : selected
   const repository = current?.repository ?? null
   const [view, setView] = useState<View>('tasks')
   const [panel, setPanel] = useState<PanelView>('tests')
@@ -157,9 +159,9 @@ export function App({ initialLayout, initialTask }: { initialLayout: Layout; ini
     <div className="app">
       <header className="topbar">
         <h1>DevDex</h1>
-        {selected ? (
+        {shown ? (
           <span data-testid="current-task">
-            {selected}
+            {shown}
             {current?.repository && <span className="muted"> em {current.repository}</span>}
           </span>
         ) : (
@@ -228,8 +230,8 @@ export function App({ initialLayout, initialTask }: { initialLayout: Layout; ini
                     onDirty={markDirty}
                     onOpenFile={(project, path, line) => openTab(fileTab(project, path, line))}
                   >
-                    {selected ? (
-                      <TaskView key={selected} taskKey={selected} round={round} />
+                    {shown ? (
+                      <TaskView key={shown} taskKey={shown} round={round} />
                     ) : (
                       <p className="notice muted">Escolhe uma tarefa para a veres aqui.</p>
                     )}
