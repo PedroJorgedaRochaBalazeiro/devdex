@@ -1,4 +1,4 @@
-﻿# Funções de Git e de estados do Jira usadas por /task-start e /to-testing. Requer Common.ps1.
+﻿# Funções de Git e de estados do Jira usadas por /task-start, /to-testing e /task-finish. Requer Common.ps1.
 
 function Invoke-Git {
     # Corre o Git no repositório e falha com uma mensagem segura. Com -AllowFail devolve $null.
@@ -13,8 +13,9 @@ function Invoke-Git {
 }
 
 function Resolve-TaskRepository {
-    # Usa a pasta indicada ou a etiqueta da tarefa que corresponda a uma pasta em projectsRoot.
-    param([string]$Project, [string[]]$Labels, [Parameter(Mandatory)]$Config)
+    # Usa a pasta indicada, a etiqueta da tarefa que corresponda a uma pasta em projectsRoot ou, sem etiqueta,
+    # o único repositório ligado ao projeto do Jira.
+    param([string]$Project, [string[]]$Labels, [string]$Key, [Parameter(Mandatory)]$Config)
     if ($Project) { $folders = @((Resolve-Path -LiteralPath $Project).Path) }
     else {
         $folders = @(foreach ($label in $Labels) {
@@ -23,6 +24,10 @@ function Resolve-TaskRepository {
                 if (Test-Path -LiteralPath (Join-Path $path '.git')) { $path }
             }
         })
+        if (-not $folders -and $Key -and $Config.jira.projects) {
+            $folders = @($Config.jira.projects.PSObject.Properties | Where-Object { $_.Value -eq ($Key -replace '-\d+$') } |
+                ForEach-Object { Join-Path $Config.projectsRoot $_.Name } | Where-Object { Test-Path -LiteralPath (Join-Path $_ '.git') })
+        }
     }
     if ($folders.Count -ne 1) { throw 'Não consigo identificar um único repositório pelas etiquetas. Indica-o com -Project.' }
     $root = Invoke-Git $folders[0] 'rev-parse', '--show-toplevel' -AllowFail
@@ -76,13 +81,16 @@ function Get-StatusNames {
 
 function Move-JiraTask {
     # Escolhe a transição pelo estado de destino e nunca anda para trás.
-    param([Parameter(Mandatory)][string]$Key, [Parameter(Mandatory)][ValidateSet('inProgress', 'review')][string]$To, [Parameter(Mandatory)]$Config)
+    param([Parameter(Mandatory)][string]$Key, [Parameter(Mandatory)][ValidateSet('inProgress', 'review', 'done')][string]$To, [Parameter(Mandatory)]$Config)
     $names = Get-StatusNames $Config
-    $rank = @{ inProgress = 1; review = 2 }[$To]
+    $rank = @{ inProgress = 1; review = 2; done = 3 }[$To]
     $current = (Invoke-JiraApi "rest/api/3/issue/$($Key)?fields=status" -Config $Config).fields.status
     if ((Get-StatusRank $current $names) -ge $rank) { return "Jira: $Key continua em $($current.name)" }
-    $transition = @((Invoke-JiraApi "rest/api/3/issue/$Key/transitions" -Config $Config).transitions | Where-Object { $_.to.name -eq $names[$To] })[0]
-    if (-not $transition) { throw "Não há transição de $($current.name) para $($names[$To]) em $Key." }
+    $transition = @((Invoke-JiraApi "rest/api/3/issue/$Key/transitions" -Config $Config).transitions | Where-Object {
+        if ($To -eq 'done') { $_.to.statusCategory.key -eq 'done' } else { $_.to.name -eq $names[$To] }
+    })[0]
+    $target = if ($To -eq 'done') { 'um estado concluído' } else { $names[$To] }
+    if (-not $transition) { throw "Não há transição de $($current.name) para $target em $Key. Confirma as colunas do board no Jira." }
     $null = Invoke-JiraApi "rest/api/3/issue/$Key/transitions" -Method POST -Body @{ transition = @{ id = $transition.id } } -Config $Config
-    "Jira: $Key passou para $($names[$To])"
+    "Jira: $Key passou para $($transition.to.name)"
 }

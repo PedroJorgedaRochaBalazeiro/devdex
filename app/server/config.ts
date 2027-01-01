@@ -6,8 +6,12 @@ export interface Config {
   site: string
   cloudId: string
   projectKey: string
+  /** Projeto do Jira de cada repositório que não usa o principal. */
+  projects: Record<string, string>
   projectsRoot: string
 }
+
+const PROJECT_KEY = /^[A-Z][A-Z0-9_]+$/
 
 export function readConfig(path: string): Config {
   let raw: { jira?: Partial<Config>; projectsRoot?: unknown }
@@ -17,7 +21,7 @@ export function readConfig(path: string): Config {
     console.error('Não consegui ler a configuração.', error)
     throw new SafeError(500, 'Falta ou está ilegível o ficheiro config/devdex.local.json.')
   }
-  const { site, cloudId, projectKey } = raw.jira ?? {}
+  const { site, cloudId, projectKey, projects = {} } = raw.jira ?? {}
   const { projectsRoot } = raw
   if (
     typeof site !== 'string' ||
@@ -25,12 +29,15 @@ export function readConfig(path: string): Config {
     typeof cloudId !== 'string' ||
     !/^[\w-]+$/.test(cloudId) ||
     typeof projectKey !== 'string' ||
-    !/^[A-Z][A-Z0-9_]+$/.test(projectKey) ||
+    !PROJECT_KEY.test(projectKey) ||
+    typeof projects !== 'object' ||
+    projects === null ||
+    !Object.values(projects).every((key) => typeof key === 'string' && PROJECT_KEY.test(key)) ||
     typeof projectsRoot !== 'string'
   ) {
     throw new SafeError(500, 'O ficheiro config/devdex.local.json está incompleto.')
   }
-  return { site, cloudId, projectKey, projectsRoot }
+  return { site, cloudId, projectKey, projects, projectsRoot }
 }
 
 /** Pasta de um projeto, só se for um repositório Git diretamente dentro de projectsRoot. */

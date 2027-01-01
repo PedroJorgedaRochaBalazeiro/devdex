@@ -41,7 +41,7 @@ Abre numa janela própria do Microsoft Edge e termina quando a fechas. Requer No
 | `Ctrl+F` | Procura no ficheiro aberto |
 | `F12` | Vai à definição, em Python |
 
-Mostra as tuas tarefas do Jira e, em cada uma, o PR e o estado da branch. Não altera nada no Jira, no GitHub nem no Git. O repositório de uma tarefa é indicado por uma etiqueta com o nome da pasta do projeto.
+Mostra as tuas tarefas do Jira e, em cada uma, o PR e o estado da branch. Não altera nada no Jira, no GitHub nem no Git. O repositório de uma tarefa é indicado por uma etiqueta com o nome da pasta do projeto. As tarefas concluídas não aparecem.
 
 Precisa de um token do Jira próprio, com scopes e só de leitura (`read:jira-work` e `read:jira-user`):
 
@@ -93,10 +93,29 @@ O servidor escuta apenas em `127.0.0.1` e cria um token novo a cada arranque. As
 
 | Skill | O que faz |
 |---|---|
-| `/jira-task` | Cria uma Tarefa ou um Bug a partir de um modelo, com pré-visualização obrigatória |
+| `/jira-task` | Cria uma Tarefa, um Bug ou um Épico a partir de um modelo |
 | `/task-analyse <KEY>` | Analisa uma tarefa contra o código, só em leitura |
-| `/task-start <KEY>` | Cria a branch e a nota e passa a tarefa para "Em Progresso" |
-| `/to-testing <KEY>` | Revê, faz os commits, abre o PR e passa a tarefa para "In Review", com pré-visualização |
+| `/task-start <KEY>` | Cria a branch, a nota e o issue no GitHub |
+| `/to-testing <KEY>` | Revê, faz os commits e abre o PR |
+| `/task-finish <KEY>` | Integra o PR aprovado, fecha o issue e conclui a tarefa |
+
+Todas as que criam ou alteram algo fora do PC mostram primeiro uma pré-visualização e esperam aprovação.
+
+| Passo | Jira | GitHub |
+|---|---|---|
+| `/task-start` | Em Progresso | Issue com a etiqueta `em progresso`, responsável e milestone |
+| `/to-testing` | In Review | Issue e PR com a etiqueta `em revisão` |
+| `/task-finish` | Concluído | PR integrado, issue fechado |
+
+- A milestone tem o nome do épico da tarefa no Jira.
+- O issue só tem a chave e o título da tarefa, porque o repositório pode ser público.
+- O merge só avança com as verificações a passar e para o commit exato que foi aprovado. Convém que a proteção da branch no GitHub também as exija.
+
+Cada repositório pode ter o seu projeto no Jira, e por isso a sua chave. Indica-os em `config/devdex.local.json`; os que faltarem usam `projectKey`:
+
+```json
+"projects": { "job-tracker": "JOB" }
+```
 
 A etiqueta com o nome da pasta do projeto liga a tarefa ao repositório local. Os modelos estão em `skills/jira-task/templates`. Se os estados do teu Jira tiverem outros nomes, define `jira.statuses` na configuração.
 

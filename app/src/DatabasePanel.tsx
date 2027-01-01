@@ -73,9 +73,17 @@ export function DatabasePanel({ repository }: { repository: string }) {
   if (!loaded.ok || !connection) {
     return (
       <div className="notice">
-        <p className={loaded.ok ? 'muted' : 'error'} role={loaded.ok ? undefined : 'alert'}>
-          {loaded.ok ? 'Este projeto não tem ligações. Cria uma na pasta do devdex, com scripts/Set-DatabaseConnection.ps1.' : loaded.error}
-        </p>
+        {loaded.ok ? (
+          <>
+            <p className="muted">Este projeto não tem ligações. Para criares uma a partir do .env do projeto, corre isto no PowerShell, na pasta do devdex:</p>
+            <pre>{`powershell -ExecutionPolicy Bypass -File scripts/Set-DatabaseConnection.ps1 -Project ${repository} -Name local -Environment DEV -FromEnv DATABASE_URL`}</pre>
+            <p className="muted">Sem -FromEnv, o script pergunta os dados.</p>
+          </>
+        ) : (
+          <p className="error" role="alert">
+            {loaded.error}
+          </p>
+        )}
         <div className="choices">{refresh}</div>
       </div>
     )

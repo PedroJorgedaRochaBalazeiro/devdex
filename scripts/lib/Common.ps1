@@ -10,6 +10,13 @@ function Get-DevDexConfig {
     Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
 }
 
+function Get-ProjectKey {
+    # Projeto do Jira de um repositório; sem indicação própria, o projeto principal.
+    param([Parameter(Mandatory)]$Config, [string]$Repository)
+    $own = if ($Repository -and $Config.jira.projects) { $Config.jira.projects.$Repository }
+    if ($own) { [string]$own } else { [string]$Config.jira.projectKey }
+}
+
 function Get-UserSecret {
     # Lê também HKCU\Environment, para não ser preciso reiniciar as aplicações abertas.
     param([Parameter(Mandatory)][string]$Name)

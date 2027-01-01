@@ -486,7 +486,7 @@ test('explora e consulta uma base de dados, com PROD só de leitura', async ({ p
     await openProject(page, app)
     const panel = area(page, 'Painel')
     await panel.getByRole('button', { name: 'Base de dados' }).click()
-    await expect(panel).toContainText('Set-DatabaseConnection.ps1')
+    await expect(panel).toContainText('Set-DatabaseConnection.ps1 -Project app -Name local')
     const entry = { project: 'app', ...postgres.connection }
     writeFileSync(join(fakes.state.root, 'databases.json'), JSON.stringify([{ ...entry, name: 'local', environment: 'DEV' }, { ...entry, name: 'real', environment: 'PROD' }]))
     await panel.getByRole('button', { name: 'Atualizar' }).click()

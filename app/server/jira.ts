@@ -55,6 +55,7 @@ export class JiraReader {
     }
     if (response.status === 401 || response.status === 403) throw new SafeError(502, REJECTED)
     if (response.status === 404) throw new SafeError(404, 'Tarefa não encontrada no Jira.')
+    if (response.status === 400) throw new SafeError(502, 'O Jira não aceitou o pedido. Confirma se os projetos em config/devdex.local.json existem.')
     if (!response.ok) {
       console.error(`O Jira respondeu ${response.status} a ${path.split('?')[0]}`)
       throw new SafeError(502, `O Jira respondeu com um erro (${response.status}).`)
@@ -64,7 +65,12 @@ export class JiraReader {
 
   #summary({ key, fields }: Issue): TaskSummary {
     const labels = fields.labels ?? []
-    const repositories = labels.filter((label) => repositoryPath(this.#config.projectsRoot, label))
+    const { projects, projectsRoot } = this.#config
+    const exists = (name: string): boolean => repositoryPath(projectsRoot, name) !== null
+    const labelled = labels.filter(exists)
+    // Sem etiqueta, vale o único repositório ligado ao projeto do Jira.
+    const project = key.replace(/-\d+$/, '')
+    const repositories = labelled.length ? labelled : Object.keys(projects).filter((name) => projects[name] === project && exists(name))
     return {
       key,
       summary: fields.summary,
@@ -77,11 +83,13 @@ export class JiraReader {
     }
   }
 
-  /** As minhas tarefas em aberto e as concluídas nas últimas duas semanas. */
+  /** As minhas tarefas em aberto, de todos os projetos. */
   async list(): Promise<TaskSummary[]> {
+    const keys = [...new Set([this.#config.projectKey, ...Object.values(this.#config.projects)])]
+    // Os épicos são fases, não trabalho para fazer.
     const jql =
-      `project = "${this.#config.projectKey}" AND assignee = currentUser() ` +
-      'AND (statusCategory != Done OR statusCategoryChangedDate >= -14d) ORDER BY updated DESC'
+      `project IN (${keys.map((key) => `"${key}"`).join(', ')}) AND assignee = currentUser() ` +
+      'AND statusCategory != Done AND hierarchyLevel < 1 ORDER BY updated DESC'
     const issues: Issue[] = []
     let next: string | undefined
     for (let page = 0; page < MAX_PAGES; page++) {
