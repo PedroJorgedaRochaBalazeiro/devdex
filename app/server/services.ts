@@ -1,5 +1,5 @@
 import type { RepositoryState, TaskDetail, TaskSummary } from '../shared/rpc.ts'
-import { readConfig, repositoryPath } from './config.ts'
+import { listRepositories, readConfig, repositoryPath } from './config.ts'
 import { SafeError } from './errors.ts'
 import { JiraReader } from './jira.ts'
 import { openInBrowser, readUserVariable, run } from './process.ts'
@@ -11,6 +11,7 @@ export interface Services {
   getTask: (key: string) => Promise<TaskDetail>
   getRepositoryState: (repository: string, key: string) => Promise<RepositoryState>
   openExternal: (url: string) => Promise<void>
+  listRepositories: () => string[]
   getRepositoryPath: (repository: string) => string
   getCurrentBranch: (repository: string) => Promise<string | null>
 }
@@ -28,6 +29,7 @@ export function createServices(configPath: string): Services {
     listTasks: async () => jira().list(),
     getTask: async (key) => jira().get(key),
     getRepositoryState: async (repository, key) => readRepositoryState(run, gh, getRepositoryPath(repository), key),
+    listRepositories: () => listRepositories(readConfig(configPath).projectsRoot),
     getRepositoryPath,
     getCurrentBranch: async (repository) => readCurrentBranch(run, getRepositoryPath(repository)),
     openExternal: openInBrowser,

@@ -4,7 +4,7 @@ import type { EditorSelection, Layout } from '../shared/rpc.ts'
 import { ApprovalDialog } from './ApprovalDialog.tsx'
 import { AREAS, areaElementId, focusArea, type Area } from './areas.ts'
 import { Changes, FileTree, Search, SEARCH_INPUT } from './Explorer.tsx'
-import { DatabasePanel } from './DatabasePanel.tsx'
+import { DatabaseArea } from './DatabaseArea.tsx'
 import { EditorTabs } from './EditorTabs.tsx'
 import { ConversationView } from './ConversationView.tsx'
 import { Palette } from './Palette.tsx'
@@ -300,23 +300,21 @@ export function App({ initialLayout, initialTask }: { initialLayout: Layout; ini
                   </button>
                 ))}
               </div>
-              {repository ? (
-                <>
-                  <div className="tab-panel" hidden={panel !== 'tests'}>
-                    <TestsPanel
-                      key={repository}
-                      repository={repository}
-                      activeFile={activePath && isPython(activePath) ? activePath : null}
-                      onOpen={openFile}
-                    />
-                  </div>
-                  <div className="tab-panel" hidden={panel !== 'database'}>
-                    <DatabasePanel key={repository} repository={repository} />
-                  </div>
-                </>
-              ) : (
-                <p className="notice muted">Escolhe uma tarefa com um repositório local para usares os testes e as bases de dados dele.</p>
-              )}
+              <div className="tab-panel" hidden={panel !== 'tests'}>
+                {repository ? (
+                  <TestsPanel
+                    key={repository}
+                    repository={repository}
+                    activeFile={activePath && isPython(activePath) ? activePath : null}
+                    onOpen={openFile}
+                  />
+                ) : (
+                  <p className="notice muted">Escolhe uma tarefa com um repositório local para usares os testes dele.</p>
+                )}
+              </div>
+              <div className="tab-panel" hidden={panel !== 'database'}>
+                <DatabaseArea key={repository} repository={repository} />
+              </div>
             </AreaView>
           </Panel>
         </Group>

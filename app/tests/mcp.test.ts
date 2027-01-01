@@ -35,6 +35,7 @@ const services: Services = {
     pullRequest: { ok: false, error: 'Não consegui ler o PR.' },
   }),
   openExternal: async () => undefined,
+  listRepositories: () => ['app', 'outro'],
   getRepositoryPath: (repository) => join(dir, repository),
   getCurrentBranch: async () => 'feature/DEV-7-x',
 }

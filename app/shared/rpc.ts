@@ -205,6 +205,14 @@ export interface Approval {
   production: boolean
 }
 
+/** Projeto local, para escolher de quem é a base de dados. */
+export interface DatabaseProject {
+  name: string
+  connections: number
+  /** Se existe um .env de onde ler a ligação. O conteúdo nunca sai do projeto. */
+  hasEnv: boolean
+}
+
 interface ConnectionParams {
   repository: string
   connection: string
@@ -245,6 +253,7 @@ export interface RpcMethods {
   'tests.start': { params: { repository: string; target: 'all' | 'failed' } | { repository: string; target: 'file'; path: string }; data: null }
   'tests.state': { params: { repository: string }; data: TestRun }
   'tests.stop': { params: { repository: string }; data: null }
+  'database.projects': { params: null; data: DatabaseProject[] }
   'database.connections': { params: { repository: string }; data: DatabaseConnection[] }
   'database.tables': { params: ConnectionParams; data: DatabaseTable[] }
   'database.query': { params: ConnectionParams & { sql: string; write: boolean }; data: QueryResult }

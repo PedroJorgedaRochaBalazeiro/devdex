@@ -1,4 +1,5 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -192,6 +193,12 @@ function createHandlers({ settings, services, conversations, python, databases, 
       await python.stopTests(root(params))
       return null
     },
+    'database.projects': () =>
+      services.listRepositories().map((name) => ({
+        name,
+        connections: databases.list(name).length,
+        hasEnv: existsSync(join(services.getRepositoryPath(name), '.env')),
+      })),
     'database.connections': (params) => databases.list(project(params)),
     'database.tables': (params) => databases.tables(project(params), text(params, 'connection')),
     'database.query': async (params) => {

@@ -64,6 +64,7 @@ function createFakes() {
           : { ok: true, data: { number: 7, title: 'O PR', url: 'https://github.example/7', state: 'open', checks: { passing: 1, failing: 1, pending: 0 } } },
     }),
     openExternal: async (url) => void state.opened.push(url),
+    listRepositories: () => ['app', 'outro'],
     getRepositoryPath: (repository) => join(state.root, repository === 'outro' ? 'outro' : 'projeto'),
     getCurrentBranch: async () => 'feature/DEV-3-x',
   }
@@ -525,7 +526,7 @@ test('explora e consulta uma base de dados, com PROD só de leitura', async ({ p
     await expect(panel.getByRole('status')).toContainText('2 linhas alteradas')
     expect(await postgres.sql('SELECT count(*)::int FROM pessoas')).toEqual([[0]])
 
-    await panel.getByRole('combobox').selectOption('real')
+    await panel.getByLabel('Ligação').selectOption('real')
     await expect(panel.getByText('PROD', { exact: true })).toBeVisible()
     await expect(panel.getByLabel('Permitir alterações')).toHaveCount(0)
     await replace('SELECT pg_sleep(20)')
@@ -578,4 +579,31 @@ test('o Claude vê o editor, abre ficheiros e pede autorização', async ({ page
   await expect(dialog).toContainText('Todos os testes do projeto')
   await dialog.getByRole('button', { name: 'Permitir' }).click()
   await expect(area(page, 'Painel').getByRole('status')).toHaveText('Todos os testes passaram.', { timeout: 20_000 })
+})
+
+test('usa a base de dados de um projeto sem abrir uma tarefa dele', async ({ page, app, fakes }) => {
+  const postgres = await startPostgres()
+  try {
+    writeFileSync(join(fakes.state.root, 'databases.json'), JSON.stringify([{ project: 'outro', name: 'local', environment: 'DEV', ...postgres.connection }]))
+    await open(page, app)
+    const panel = area(page, 'Painel')
+    const project = panel.getByLabel('Projeto')
+    await panel.getByRole('button', { name: 'Base de dados' }).click()
+    // Sem tarefa, começa no projeto que tem ligações.
+    await expect(project).toHaveValue('outro')
+    await expect(project.locator('option')).toHaveText(['app (sem ligações)', 'outro (1 ligação)'])
+
+    await area(page, 'Explorador').getByRole('button', { name: 'DEV-3' }).click()
+    await expect(project).toHaveValue('app')
+    await expect(panel).toContainText('O projeto app não tem ligações')
+    await project.selectOption('outro')
+    await panel.getByRole('textbox', { name: 'SQL' }).click()
+    await page.keyboard.type('SELECT 42 AS resposta')
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Control+Enter')
+    await expect(panel.getByRole('row')).toHaveText(['resposta', '42'])
+    await expect(page.getByTestId('current-task')).toHaveText('DEV-3 em app')
+  } finally {
+    postgres.stop()
+  }
 })

@@ -1,7 +1,7 @@
 import { EditorState, Prec } from '@codemirror/state'
 import { EditorView, keymap } from '@codemirror/view'
 import { basicSetup } from 'codemirror'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { DatabaseConnection, DatabaseTable, QueryResult } from '../shared/rpc.ts'
 import { appearance, languageFor } from './codeMirror.ts'
 import { rpc } from './rpc.ts'
@@ -17,7 +17,15 @@ function summarize({ rows, truncated, command, affected, duration }: QueryResult
   return `${truncated ? `Primeiras ${rows.length} linhas` : plural(rows.length, 'linha', 'linhas')}, em ${duration} ms`
 }
 
-export function DatabasePanel({ repository }: { repository: string }) {
+interface Props {
+  repository: string
+  hasEnv: boolean
+  onRefresh: () => void
+  /** Escolha do projeto, parada enquanto corre uma consulta. */
+  picker: (disabled: boolean) => ReactNode
+}
+
+export function DatabasePanel({ repository, hasEnv, onRefresh, picker }: Props) {
   const load = useCallback(() => rpc('database.connections', { repository }), [repository])
   const { result: loaded, reload } = useLoad(load)
   const connections = loaded?.ok ? loaded.data : []
@@ -66,26 +74,32 @@ export function DatabasePanel({ repository }: { repository: string }) {
 
   if (!loaded) return <p className="notice muted">A ler as ligações…</p>
   const refresh = (
-    <button type="button" className="small" onClick={reload}>
+    <button type="button" className="small" onClick={() => (reload(), onRefresh())}>
       Atualizar
     </button>
   )
   if (!loaded.ok || !connection) {
+    const command = `powershell -ExecutionPolicy Bypass -File scripts/Set-DatabaseConnection.ps1 -Project ${repository} -Name local -Environment DEV`
     return (
-      <div className="notice">
-        {loaded.ok ? (
-          <>
-            <p className="muted">Este projeto não tem ligações. Para criares uma a partir do .env do projeto, corre isto no PowerShell, na pasta do devdex:</p>
-            <pre>{`powershell -ExecutionPolicy Bypass -File scripts/Set-DatabaseConnection.ps1 -Project ${repository} -Name local -Environment DEV -FromEnv DATABASE_URL`}</pre>
-            <p className="muted">Sem -FromEnv, o script pergunta os dados.</p>
-          </>
-        ) : (
-          <p className="error" role="alert">
-            {loaded.error}
-          </p>
-        )}
-        <div className="choices">{refresh}</div>
-      </div>
+      <>
+        <div className="toolbar">
+          {picker(false)}
+          {refresh}
+        </div>
+        <div className="notice">
+          {loaded.ok ? (
+            <>
+              <p className="muted">O projeto {repository} não tem ligações. Escolhe outro em cima ou, para criares uma, corre isto no PowerShell, na pasta do devdex:</p>
+              <pre>{hasEnv ? `${command} -FromEnv DATABASE_URL` : command}</pre>
+              <p className="muted">{hasEnv ? 'Lê a ligação do .env do projeto. Sem -FromEnv, o script pergunta os dados.' : 'O script pergunta os dados da ligação.'}</p>
+            </>
+          ) : (
+            <p className="error" role="alert">
+              {loaded.error}
+            </p>
+          )}
+        </div>
+      </>
     )
   }
 
@@ -147,6 +161,7 @@ export function DatabasePanel({ repository }: { repository: string }) {
   return (
     <>
       <div className="toolbar">
+        {picker(busy !== null)}
         <select className="connection" aria-label="Ligação" value={name} disabled={busy !== null} onChange={(event) => choose(event.target.value)}>
           {connections.map((other) => (
             <option key={other.name}>{other.name}</option>

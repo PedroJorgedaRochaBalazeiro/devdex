@@ -19,6 +19,7 @@ const services = {
   }),
   getRepositoryState: vi.fn(),
   openExternal: vi.fn(async () => undefined),
+  listRepositories: () => ['app'],
   getRepositoryPath: vi.fn(() => dir),
   getCurrentBranch: vi.fn(async () => 'feature/DEV-7-x'),
 } satisfies Services
@@ -243,5 +244,6 @@ test('a consola SQL recusa pedidos incompletos', async () => {
     expect((await rpc('database.query', { ...query, ...change })).status, JSON.stringify(change)).toBe(400)
   }
   expect((await rpc('database.query', query)).status).toBe(404)
+  expect(JSON.parse((await rpc('database.projects', null)).text).data).toEqual([{ name: 'app', connections: 0, hasEnv: false }])
   expect((await rpc('database.connections', { repository: 'app' })).text).toContain('"data":[]')
 })

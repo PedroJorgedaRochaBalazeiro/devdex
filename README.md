@@ -63,7 +63,7 @@ Usa o ambiente do projeto, em `.venv` ou `venv`. Os testes só correm quando car
 
 ### Bases de dados
 
-O painel **Base de dados** mostra as tabelas e corre SQL em PostgreSQL. Cada ligação é guardada por ti, com a password no Gestor de Credenciais do Windows:
+O painel **Base de dados** mostra as tabelas e corre SQL em PostgreSQL. Começa no projeto da tarefa aberta, mas podes escolher outro na lista. Cada ligação é guardada por ti, com a password no Gestor de Credenciais do Windows:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/Set-DatabaseConnection.ps1 -Project job-tracker -Name local -Environment DEV -FromEnv DATABASE_URL

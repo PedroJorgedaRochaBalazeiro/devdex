@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
-import { repositoryPath, type Config } from '../server/config.ts'
+import { listRepositories, repositoryPath, type Config } from '../server/config.ts'
 import { JiraReader } from '../server/jira.ts'
 
 let root: string
@@ -117,4 +117,10 @@ test('duas etiquetas com repositório não escolhem nenhum', async () => {
 
 test.each(['..', '.', '../app', 'app/..', 'C:\\Windows', 'sem-git', 'nada', ''])('não aceita "%s" como repositório', (name) => {
   expect(repositoryPath(root, name)).toBeNull()
+})
+
+test('só lista pastas que são repositórios Git', () => {
+  expect(listRepositories(root)).toEqual(['app', 'outra'])
+  vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  expect(() => listRepositories(join(root, 'nada'))).toThrow('Não consegui ler a pasta dos projetos')
 })

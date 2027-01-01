@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { SafeError } from './errors.ts'
 
@@ -38,6 +38,18 @@ export function readConfig(path: string): Config {
     throw new SafeError(500, 'O ficheiro config/devdex.local.json está incompleto.')
   }
   return { site, cloudId, projectKey, projects, projectsRoot }
+}
+
+/** Nomes dos repositórios Git que estão diretamente dentro de projectsRoot. */
+export function listRepositories(projectsRoot: string): string[] {
+  try {
+    return readdirSync(projectsRoot)
+      .filter((name) => repositoryPath(projectsRoot, name) !== null)
+      .sort((a, b) => a.localeCompare(b, 'pt'))
+  } catch (error) {
+    console.error('Não consegui ler a pasta dos projetos.', error)
+    throw new SafeError(500, 'Não consegui ler a pasta dos projetos.')
+  }
 }
 
 /** Pasta de um projeto, só se for um repositório Git diretamente dentro de projectsRoot. */
