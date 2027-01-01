@@ -5,11 +5,13 @@ import { join } from 'node:path'
 import { expect, test as base, type Locator, type Page } from '@playwright/test'
 import { startApp, type App } from '../server/app.ts'
 import { Conversations } from '../server/conversations.ts'
+import { Databases } from '../server/databases.ts'
 import { SafeError } from '../server/errors.ts'
 import type { Services } from '../server/services.ts'
 import { PythonSupport } from '../server/python.ts'
 import { SettingsStore } from '../server/settings.ts'
 import type { AdfNode, TaskSummary } from '../shared/rpc.ts'
+import { PASSWORD, startPostgres } from '../tests/postgres.ts'
 
 const summary = (key: string, status: string, category: TaskSummary['category'], repository: string | null): TaskSummary => ({
   key, status, category, repository, summary: `Tarefa ${key}`, type: 'Tarefa', priority: 'Medium', labels: repository ? [repository] : [],
@@ -85,6 +87,7 @@ const test = base.extend<{ app: App; fakes: Fakes; problems: string[] }>({
         command: async () => ({ file: process.execPath, args: [join(import.meta.dirname, '..', 'tests', 'fake-claude.ts')] }),
       }),
       python: new PythonSupport((root) => (root.endsWith('projeto') ? PYTHON : null)),
+      databases: new Databases(join(dir, 'databases.json'), async () => PASSWORD),
     })
     await use(app)
     await app.close()
@@ -113,7 +116,7 @@ const width = async (locator: Locator): Promise<number> => (await locator.boundi
 test('abre com o layout, o tema e sem o código no endereço', async ({ page, app }) => {
   await open(page, app)
 
-  for (const name of ['Explorador', 'Editor', 'Claude', 'Testes']) await expect(area(page, name)).toBeVisible()
+  for (const name of ['Explorador', 'Editor', 'Claude', 'Painel']) await expect(area(page, name)).toBeVisible()
   await expect(page.locator(':root')).toHaveCSS('background-color', 'rgb(0, 0, 32)')
   await expect(page.getByRole('heading', { name: 'DevDex' })).toHaveCSS('color', 'rgb(156, 224, 219)')
   expect(new URL(page.url()).hash).toBe('')
@@ -142,7 +145,7 @@ test('Ctrl+P procura e leva à área escolhida', async ({ page, app }) => {
   await page.keyboard.press('ArrowUp')
   await page.keyboard.press('Enter')
   await expect(palette).toBeHidden()
-  await expect(area(page, 'Testes')).toBeFocused()
+  await expect(area(page, 'Painel')).toBeFocused()
 
   await page.keyboard.press('Control+p')
   await page.keyboard.press('Escape')
@@ -156,7 +159,7 @@ test('Ctrl+P procura e leva à área escolhida', async ({ page, app }) => {
 test('os tamanhos mudam com rato e teclado e ficam guardados', async ({ page, app }) => {
   await open(page, app)
   const tasks = area(page, 'Explorador')
-  const panel = area(page, 'Testes')
+  const panel = area(page, 'Painel')
   const saved = () => page.waitForResponse((response) => response.request().postData()?.includes('layout.set') ?? false)
 
   for (const separator of await page.getByRole('separator').all()) {
@@ -457,7 +460,7 @@ test('assinala erros, sugere e vai à definição em Python', async ({ page, app
 test('corre os testes do projeto e abre a linha que falhou', async ({ page, app, fakes }) => {
   writeFileSync(join(fakes.state.root, 'projeto', 'test_x.py'), 'def test_bem():\n    pass\n\ndef test_mal():\n    assert 1 == 2\n')
   const { explorer, editor } = await openProject(page, app)
-  const tests = area(page, 'Testes')
+  const tests = area(page, 'Painel')
   await expect(tests).toContainText('base de dados de desenvolvimento')
   await expect(tests.getByRole('button', { name: 'Ficheiro aberto' })).toBeDisabled()
   await tests.getByRole('button', { name: 'Correr todos' }).click()
@@ -473,4 +476,63 @@ test('corre os testes do projeto e abre a linha que falhou', async ({ page, app,
   await explorer.getByRole('button', { name: 'Tarefas' }).click()
   await explorer.getByRole('button', { name: 'DEV-4' }).click()
   await expect(tests).toContainText('não tem um ambiente Python')
+})
+
+test('explora e consulta uma base de dados, com PROD só de leitura', async ({ page, app, fakes, problems }) => {
+  test.setTimeout(60_000)
+  const postgres = await startPostgres()
+  try {
+    await postgres.sql("CREATE TABLE pessoas (id int PRIMARY KEY, nome text); INSERT INTO pessoas VALUES (1, 'Ana'), (2, NULL)")
+    await openProject(page, app)
+    const panel = area(page, 'Painel')
+    await panel.getByRole('button', { name: 'Base de dados' }).click()
+    await expect(panel).toContainText('Set-DatabaseConnection.ps1')
+    const entry = { project: 'app', ...postgres.connection }
+    writeFileSync(join(fakes.state.root, 'databases.json'), JSON.stringify([{ ...entry, name: 'local', environment: 'DEV' }, { ...entry, name: 'real', environment: 'PROD' }]))
+    await panel.getByRole('button', { name: 'Atualizar' }).click()
+
+    await panel.getByRole('button', { name: 'Ver tabelas' }).click()
+    await panel.getByText('pessoas').click()
+    await expect(panel).toContainText('id integer, chave')
+    await panel.getByRole('button', { name: 'Consultar' }).click()
+    const sql = panel.getByRole('textbox', { name: 'SQL' })
+    await expect(sql).toContainText('SELECT * FROM "public"."pessoas" LIMIT 100;')
+    await expect(panel.getByRole('table')).toHaveCount(0)
+    await page.keyboard.press('Control+Enter')
+    await expect(panel.getByRole('row')).toHaveText(['idnome', '1Ana', '2NULL'])
+    await expect(panel.getByRole('status')).toContainText('2 linhas')
+
+    const replace = async (text: string) => {
+      await sql.press('Control+a')
+      // Ao escrever por cima da seleção, o Edge tenta copiar-lhe o estilo e a CSP bloqueia-o.
+      await page.keyboard.press('Delete')
+      await page.keyboard.type(text)
+      await page.keyboard.press('Escape')
+      await page.keyboard.press('Control+Enter')
+    }
+    await replace('DELETE FROM pessoas')
+    await expect(panel.getByRole('alert')).toContainText('Em só leitura')
+    const questions: string[] = []
+    let accept = false
+    page.on('dialog', (dialog) => (questions.push(dialog.message()), accept ? dialog.accept() : dialog.dismiss()))
+    await panel.getByLabel('Permitir alterações').check()
+    await sql.press('Control+Enter')
+    await expect.poll(() => questions.length).toBe(1)
+    expect(questions[0]).toContain('DELETE FROM pessoas')
+    expect(await postgres.sql('SELECT count(*)::int FROM pessoas')).toEqual([[2]])
+    accept = true
+    await sql.press('Control+Enter')
+    await expect(panel.getByRole('status')).toContainText('2 linhas alteradas')
+    expect(await postgres.sql('SELECT count(*)::int FROM pessoas')).toEqual([[0]])
+
+    await panel.getByRole('combobox').selectOption('real')
+    await expect(panel.getByText('PROD', { exact: true })).toBeVisible()
+    await expect(panel.getByLabel('Permitir alterações')).toHaveCount(0)
+    await replace('SELECT pg_sleep(20)')
+    await panel.getByRole('button', { name: 'Cancelar' }).click()
+    await expect(panel.getByRole('alert')).toHaveText('Consulta cancelada.')
+    expect(problems.splice(0).filter((text) => !text.includes('422'))).toEqual([])
+  } finally {
+    postgres.stop()
+  }
 })

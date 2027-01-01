@@ -19,6 +19,8 @@ Skills do Claude Code (PowerShell, em `skills` e `scripts`) e um IDE local (`app
 - Ficheiros sempre por `ProjectFiles` (`server/files.ts`), que recusa o que está fora do projeto, ignorado pelo Git ou protegido. Nunca alterar o Git a partir do IDE.
 - Python em `server/python.ts`: Pyright (corre no Node) e pytest com o `.venv` do projeto aberto. Os testes desse projeto só correm a pedido do utilizador, porque podem usar a base de dados de DEV.
 - Os testes do IDE precisam de `app/.venv` com o pytest: em `app`, `python -m venv .venv` e `.venv\Scripts\python.exe -m pip install "pytest>=9,<10"`.
+- Bases de dados em `server/databases.ts`. Não enfraquecer a proteção: PROD só de leitura, `BEGIN READ ONLY` mais a lista de instruções permitidas, uma instrução por pedido e TLS fora deste PC. Passwords só no Gestor de Credenciais.
+- Os testes de bases de dados criam um PostgreSQL temporário (`tests/postgres.ts`); nunca usar as ligações do utilizador.
 - Segredos só no servidor. Ao utilizador, só mensagens de `SafeError`; os detalhes ficam na consola.
 - Não enfraquecer as verificações de Host, Origin, token e CSP.
 - O Smart App Control bloqueia executáveis não assinados: testar neste PC qualquer dependência nativa e nunca contornar a proteção.
