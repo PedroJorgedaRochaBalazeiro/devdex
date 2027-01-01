@@ -12,6 +12,8 @@ config/*.local.json
 node_modules/
 dist/
 out/
+.venv/
+__pycache__/
 *.log
 
 # Testes no browser

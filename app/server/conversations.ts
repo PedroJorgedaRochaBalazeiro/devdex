@@ -7,7 +7,7 @@ import { SerializeAddon } from '@xterm/addon-serialize'
 import { spawn, type IPty } from 'node-pty'
 import type { ConversationStatus } from '../shared/rpc.ts'
 import { SafeError } from './errors.ts'
-import { run, system32 } from './process.ts'
+import { killTree } from './process.ts'
 
 const { Terminal } = createRequire(import.meta.url)('@xterm/headless') as typeof import('@xterm/headless')
 
@@ -153,7 +153,7 @@ export class Conversations {
     if (!running || running.exited) return
     try {
       // O claude e tudo o que ele arrancou, como servidores e comandos.
-      await run(system32('taskkill.exe'), ['/PID', String(running.pty.pid), '/T', '/F'])
+      await killTree(running.pty.pid)
     } catch {
       if (!running.exited) running.pty.kill()
     }

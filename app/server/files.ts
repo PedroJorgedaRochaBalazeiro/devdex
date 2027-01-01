@@ -130,6 +130,11 @@ export class ProjectFiles {
     return join(await realpath(this.#root), inside)
   }
 
+  /** Falha se o ficheiro não puder ser aberto no DevDex. */
+  async check(path: string): Promise<void> {
+    await this.#resolve(path)
+  }
+
   async #load(path: string): Promise<{ real: string; decoded: Decoded }> {
     const real = await this.#resolve(path)
     try {

@@ -38,6 +38,12 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: app/package-lock.json
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+      - run: |
+          python -m venv .venv
+          .venv\Scripts\python.exe -m pip install --disable-pip-version-check "pytest>=9,<10"
       - run: npm ci
       - run: npm run typecheck
       - run: npm test

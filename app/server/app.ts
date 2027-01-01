@@ -3,11 +3,13 @@ import { readFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { extname, join, resolve, sep } from 'node:path'
-import { TERMINAL_PROTOCOL, type ChangeScope, type RpcMethod, type RpcMethods, type RpcResult } from '../shared/rpc.ts'
+import { TERMINAL_PROTOCOL, type ChangeScope, type RpcMethod, type RpcMethods, type RpcResult, type TextPosition } from '../shared/rpc.ts'
 import type { Conversations } from './conversations.ts'
 import { SafeError } from './errors.ts'
 import { ProjectFiles } from './files.ts'
 import { run } from './process.ts'
+import type { PythonSupport } from './python.ts'
+import type { TestTarget } from './pytestRunner.ts'
 import type { Services } from './services.ts'
 import { parseLayout, type SettingsStore } from './settings.ts'
 import { connectTerminal, createTerminalServer, parseSize } from './terminal.ts'
@@ -16,6 +18,7 @@ const HOST = '127.0.0.1'
 // Cabe um ficheiro de 1 MB, mesmo com todos os caracteres escapados em JSON.
 const MAX_BODY = 8 * 1024 * 1024
 const MAX_SESSION_BODY = 1024
+const MAX_CODE = 1024 * 1024
 const CODE_LIFETIME = 60_000
 
 const SECURITY_HEADERS = {
@@ -74,8 +77,37 @@ function searchText(params: unknown): string {
   return query
 }
 
-function createHandlers({ settings, services, conversations }: AppOptions): Handlers {
-  const files = (params: unknown): ProjectFiles => new ProjectFiles(run, services.getRepositoryPath(repositoryName(params)))
+function count(params: unknown, name: string): number {
+  const value = field(params, name)
+  if (!Number.isInteger(value) || Number(value) < 0) throw new SafeError(400, 'Pedido inválido.')
+  return Number(value)
+}
+
+/** Texto do editor, posição e caminho de um ficheiro Python. */
+function code(params: unknown): { path: string; content: string } {
+  const path = text(params, 'path')
+  const content = text(params, 'content')
+  if (!/\.pyi?$/.test(path)) throw new SafeError(400, 'Este ficheiro não é de Python.')
+  if (content.length > MAX_CODE) throw new SafeError(413, 'O ficheiro é demasiado grande.')
+  return { path, content }
+}
+
+function position(params: unknown): TextPosition {
+  const value = field(params, 'position')
+  return { line: count(value, 'line'), character: count(value, 'character') }
+}
+
+function testTarget(params: unknown): TestTarget {
+  const target = field(params, 'target')
+  if (target === 'all' || target === 'failed') return { target }
+  const path = text(params, 'path')
+  if (target !== 'file' || !path.endsWith('.py')) throw new SafeError(400, 'Pedido inválido.')
+  return { target, path }
+}
+
+function createHandlers({ settings, services, conversations, python }: AppOptions): Handlers {
+  const root = (params: unknown): string => services.getRepositoryPath(repositoryName(params))
+  const files = (params: unknown): ProjectFiles => new ProjectFiles(run, root(params))
   return {
     'layout.get': () => settings.layout,
     'layout.set': (params) => {
@@ -99,6 +131,32 @@ function createHandlers({ settings, services, conversations }: AppOptions): Hand
     'files.blame': (params) => files(params).blame(text(params, 'path')),
     'changes.list': (params) => files(params).changes(changeScope(params)),
     'changes.diff': (params) => files(params).diff(changeScope(params), text(params, 'path')),
+    'python.problems': (params) => {
+      const { path, content } = code(params)
+      return python.language(root(params)).problems(path, content)
+    },
+    'python.complete': (params) => {
+      const { path, content } = code(params)
+      return python.language(root(params)).complete(path, content, position(params))
+    },
+    'python.describe': (params) => python.language(root(params)).describe(count(params, 'batch'), count(params, 'index')),
+    'python.hover': (params) => {
+      const { path, content } = code(params)
+      return python.language(root(params)).hover(path, content, position(params))
+    },
+    'python.definition': (params) => {
+      const { path, content } = code(params)
+      return python.language(root(params)).definition(path, content, position(params))
+    },
+    'tests.start': async (params) => {
+      await python.startTests(root(params), testTarget(params))
+      return null
+    },
+    'tests.state': (params) => python.testState(root(params)),
+    'tests.stop': async (params) => {
+      await python.stopTests(root(params))
+      return null
+    },
     'conversation.running': () => conversations.running(),
     'conversation.get': async (params) => {
       const key = taskKey(params)
@@ -161,6 +219,7 @@ export interface AppOptions {
   settings: SettingsStore
   services: Services
   conversations: Conversations
+  python: PythonSupport
 }
 
 export async function startApp(options: AppOptions): Promise<App> {
@@ -263,7 +322,7 @@ export async function startApp(options: AppOptions): Promise<App> {
       return `${origin}/#code=${code}`
     },
     close: async () => {
-      await options.conversations.close()
+      await Promise.all([options.conversations.close(), options.python.close()])
       for (const client of terminals.clients) client.terminate()
       await new Promise<void>((done) => {
         server.close(() => done())

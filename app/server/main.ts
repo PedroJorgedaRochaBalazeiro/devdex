@@ -5,6 +5,7 @@ import { startApp } from './app.ts'
 import { findClaude } from './claude.ts'
 import { Conversations } from './conversations.ts'
 import { claimInstance } from './instance.ts'
+import { PythonSupport } from './python.ts'
 import { createServices } from './services.ts'
 import { SettingsStore } from './settings.ts'
 
@@ -33,6 +34,7 @@ const app = await startApp({
   settings: new SettingsStore(join(dataDir, 'settings.json')),
   services: createServices(join(import.meta.dirname, '..', '..', 'config', 'devdex.local.json')),
   conversations: new Conversations({ dataDir, command: async () => ({ file: await findClaude(), args: [] }) }),
+  python: new PythonSupport(),
 })
 
 // Perfil próprio: não partilha extensões, sessões nem histórico com o Edge do utilizador.
