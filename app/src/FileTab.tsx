@@ -2,13 +2,19 @@ import { Compartment, EditorState, type Text } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { basicSetup } from 'codemirror'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { FileContent } from '../shared/rpc.ts'
+import type { EditorSelection, FileContent } from '../shared/rpc.ts'
 import { appearance, blameGutter, languageFor } from './codeMirror.ts'
 import { isPython, pythonSupport } from './pythonEditor.ts'
 import { rpc } from './rpc.ts'
 import { usePolling } from './usePolling.ts'
 
 const POLL = 3000
+const MAX_SELECTION = 20_000
+
+function selectionOf({ doc, selection: { main } }: EditorState): EditorSelection {
+  const to = Math.min(main.to, main.from + MAX_SELECTION)
+  return { from: doc.lineAt(main.from).number, to: doc.lineAt(main.to).number, text: doc.sliceString(main.from, to) }
+}
 
 interface Props {
   repository: string
@@ -17,10 +23,11 @@ interface Props {
   /** Linha a mostrar. Um objeto novo volta a saltar para lá. */
   target: { line: number } | null
   onDirty: (dirty: boolean) => void
+  onSelection: (selection: EditorSelection) => void
   onOpenFile: (path: string, line: number) => void
 }
 
-export function FileTab({ repository, path, active, target, onDirty, onOpenFile }: Props) {
+export function FileTab({ repository, path, active, target, onDirty, onSelection, onOpenFile }: Props) {
   const container = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView>(null)
   const blameSlot = useRef(new Compartment())
@@ -29,6 +36,8 @@ export function FileTab({ repository, path, active, target, onDirty, onOpenFile 
   const busy = useRef(false)
   const notifyDirty = useRef(onDirty)
   notifyDirty.current = onDirty
+  const notifySelection = useRef(onSelection)
+  notifySelection.current = onSelection
   const openFile = useRef(onOpenFile)
   openFile.current = onOpenFile
 
@@ -81,6 +90,7 @@ export function FileTab({ repository, path, active, target, onDirty, onOpenFile 
             EditorState.readOnly.of(file.readOnly !== null),
             EditorView.contentAttributes.of({ 'aria-label': path }),
             EditorView.updateListener.of((update) => {
+              if (update.selectionSet || update.docChanged) notifySelection.current(selectionOf(update.state))
               if (update.docChanged) setDirty(!savedDoc.current?.eq(update.state.doc))
             }),
           ],
@@ -90,6 +100,7 @@ export function FileTab({ repository, path, active, target, onDirty, onOpenFile 
       savedDoc.current = view.current.state.doc
       setSavedVersion(file.version)
       setReadOnly(file.readOnly)
+      notifySelection.current(selectionOf(view.current.state))
       setLoaded(true)
     })
     return () => {

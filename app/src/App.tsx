@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Group, Panel, Separator } from 'react-resizable-panels'
-import type { Layout } from '../shared/rpc.ts'
+import type { EditorSelection, Layout } from '../shared/rpc.ts'
+import { ApprovalDialog } from './ApprovalDialog.tsx'
 import { AREAS, areaElementId, focusArea, type Area } from './areas.ts'
 import { Changes, FileTree, Search, SEARCH_INPUT } from './Explorer.tsx'
 import { DatabasePanel } from './DatabasePanel.tsx'
@@ -13,9 +14,11 @@ import { isPython } from './pythonEditor.ts'
 import { TaskList } from './TaskList.tsx'
 import { TaskView } from './TaskView.tsx'
 import { TestsPanel } from './TestsPanel.tsx'
+import { useAssistant } from './useAssistant.ts'
 import { useLoad } from './useLoad.ts'
 
 const SAVE_DELAY = 200
+const EDITOR_DELAY = 150
 
 const loadTasks = () => rpc('tasks.list', null)
 const loadRunning = () => rpc('conversation.running', null)
@@ -119,6 +122,32 @@ export function App({ initialLayout, initialTask }: { initialLayout: Layout; ini
     setActiveTab(tab.id)
   }, [])
   const openFile = useCallback((path: string, line?: number) => repository && openTab(fileTab(repository, path, line)), [repository, openTab])
+
+  // O Claude fica a saber que ficheiro e que linhas o utilizador tem à frente.
+  const selections = useRef(new Map<string, EditorSelection>())
+  const editorTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const publish = useRef(() => undefined as void)
+  publish.current = () =>
+    void rpc('editor.set', {
+      repository,
+      active: activePath ?? null,
+      selection: selections.current.get(activeTab) ?? null,
+      open: [...new Set(tabs.map(({ path }) => path))],
+      unsaved: tabs.filter(({ id }) => dirty.has(id)).map(({ path }) => path),
+    })
+  const publishSoon = useCallback(() => {
+    clearTimeout(editorTimer.current)
+    editorTimer.current = setTimeout(() => publish.current(), EDITOR_DELAY)
+  }, [])
+  useEffect(publishSoon, [repository, tabs, activeTab, dirty, publishSoon])
+  const onSelection = useCallback(
+    (id: string, selection: EditorSelection) => {
+      selections.current.set(id, selection)
+      publishSoon()
+    },
+    [publishSoon],
+  )
+  const { approval, answer } = useAssistant((target) => target.repository === repository && openFile(target.path, target.line ?? undefined))
 
   function closeTab(id: string): void {
     const index = tabs.findIndex((tab) => tab.id === id)
@@ -228,6 +257,7 @@ export function App({ initialLayout, initialTask }: { initialLayout: Layout; ini
                     onSelect={setActiveTab}
                     onClose={closeTab}
                     onDirty={markDirty}
+                    onSelection={onSelection}
                     onOpenFile={(project, path, line) => openTab(fileTab(project, path, line))}
                   >
                     {shown ? (
@@ -294,6 +324,7 @@ export function App({ initialLayout, initialTask }: { initialLayout: Layout; ini
       <footer className="statusbar" role="status" data-error={error !== null}>
         {error ?? 'Ligado'}
       </footer>
+      {approval && <ApprovalDialog key={approval.id} approval={approval} onAnswer={(allow) => void answer(approval.id, allow)} />}
       {paletteOpen && <Palette repository={repository} onOpenFile={openFile} onClose={() => setPaletteOpen(false)} />}
     </div>
   )

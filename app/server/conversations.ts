@@ -7,12 +7,16 @@ import { SerializeAddon } from '@xterm/addon-serialize'
 import { spawn, type IPty } from 'node-pty'
 import type { ConversationStatus } from '../shared/rpc.ts'
 import { SafeError } from './errors.ts'
+import { ALLOWED_TOOLS, type McpAccess } from './mcp.ts'
 import { killTree } from './process.ts'
 
 const { Terminal } = createRequire(import.meta.url)('@xterm/headless') as typeof import('@xterm/headless')
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 const STOP_TIMEOUT = 3000
+const MCP_TOKEN = 'DEVDEX_MCP_TOKEN'
+// Mais do que os 5 minutos que o utilizador tem para permitir um pedido.
+const MCP_TIMEOUT = 6 * 60_000
 
 export interface TerminalSize {
   cols: number
@@ -92,7 +96,7 @@ export class Conversations {
     return id && this.#hasTranscript(id) ? 'stopped' : 'none'
   }
 
-  async start(key: string, cwd: string, fresh: boolean): Promise<void> {
+  async start(key: string, cwd: string, fresh: boolean, connect?: () => McpAccess): Promise<void> {
     if (this.status(key) === 'running' || this.#starting.has(key)) {
       if (fresh) throw new SafeError(409, 'Para a conversa atual antes de começares outra.')
       return
@@ -105,7 +109,14 @@ export class Conversations {
       mkdirSync(this.#dir, { recursive: true })
       writeFileSync(this.#file(key), id)
       const session = this.#hasTranscript(id) ? ['--resume', id] : ['--session-id', id, '--name', key]
-      this.#spawn(key, file, [...args, '--settings', this.#writeSettings(), ...session], cwd)
+      const access = connect?.()
+      const mcp = access ? ['--mcp-config', this.#writeMcpConfig(access.url)] : []
+      try {
+        this.#spawn(key, file, [...args, ...mcp, '--settings', this.#writeSettings(), ...session], cwd, access)
+      } catch (error) {
+        access?.close()
+        throw error
+      }
     } finally {
       this.#starting.delete(key)
     }
@@ -115,14 +126,22 @@ export class Conversations {
     const hook = join(import.meta.dirname, 'session-hook.ts').replaceAll('\\', '/')
     const path = join(this.#options.dataDir, 'claude-settings.json')
     const command = { type: 'command', command: `node "${hook}"`, timeout: 10 }
-    writeFileSync(path, JSON.stringify({ hooks: { SessionStart: [{ hooks: [command] }] } }))
+    writeFileSync(path, JSON.stringify({ hooks: { SessionStart: [{ hooks: [command] }] }, permissions: { allow: ALLOWED_TOOLS } }))
     return path
   }
 
-  #spawn(key: string, file: string, args: string[], cwd: string): void {
+  /** O token fica de fora: o Claude lê-o da variável de ambiente. */
+  #writeMcpConfig(url: string): string {
+    const path = join(this.#options.dataDir, 'claude-mcp.json')
+    const devdex = { type: 'http', url, headers: { Authorization: `Bearer \${${MCP_TOKEN}}` }, timeout: MCP_TIMEOUT }
+    writeFileSync(path, JSON.stringify({ mcpServers: { devdex } }))
+    return path
+  }
+
+  #spawn(key: string, file: string, args: string[], cwd: string, access?: McpAccess): void {
     this.#running.get(key)?.screen.dispose()
     const { JIRA_READ_TOKEN: _, ...inherited } = process.env
-    const env = { ...inherited, DEVDEX_SESSION_FILE: this.#file(key), COLORTERM: 'truecolor' }
+    const env = { ...inherited, DEVDEX_SESSION_FILE: this.#file(key), COLORTERM: 'truecolor', ...(access && { [MCP_TOKEN]: access.token }) }
     let pty: IPty
     try {
       pty = spawn(file, args, { name: 'xterm-256color', cwd, env, cols: 80, rows: 24 })
@@ -140,6 +159,7 @@ export class Conversations {
     pty.onData((data) => screen.write(data, () => running.viewer?.write(data)))
     pty.onExit(() => {
       running.exited = true
+      access?.close()
       resolve()
       screen.write('', () => {
         running.viewer?.close('ended')

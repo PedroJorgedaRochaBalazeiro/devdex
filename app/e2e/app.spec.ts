@@ -536,3 +536,46 @@ test('explora e consulta uma base de dados, com PROD só de leitura', async ({ p
     postgres.stop()
   }
 })
+
+test('o Claude vê o editor, abre ficheiros e pede autorização', async ({ page, app, fakes }) => {
+  const entry = { host: '127.0.0.1', port: 1, database: 'dados', user: 'u', project: 'app' }
+  writeFileSync(join(fakes.state.root, 'databases.json'), JSON.stringify([{ ...entry, name: 'real', environment: 'PROD' }]))
+  writeFileSync(join(fakes.state.root, 'projeto', 'test_x.py'), 'def test_bem():\n    pass\n')
+  const { explorer, editor, code } = await openProject(page, app)
+  const claude = area(page, 'Claude')
+  const screen = claude.locator('.xterm-rows')
+  await claude.getByRole('button', { name: 'Começar conversa' }).click()
+  await expect(screen).toContainText('pronto em projeto')
+  const say = async (text: string) => {
+    await claude.locator('.xterm-helper-textarea').focus()
+    await page.keyboard.type(text)
+    await page.keyboard.press('Enter')
+  }
+
+  await explorer.getByRole('button', { name: 'LEIAME.md' }).click()
+  await expect(editor.locator('.cm-activeLine')).toContainText('# Projeto')
+  await code.press('Control+a')
+  await expect(async () => {
+    await say('mcp context')
+    await expect(screen).toContainText('Ficheiro ativo: LEIAME.md', { timeout: 1000 })
+  }).toPass()
+  await expect(screen).toContainText('# Projeto')
+
+  await say('mcp editor_open {"path":"src/contas.py","line":2}')
+  await expect(editor.getByRole('tab', { name: 'contas.py' })).toHaveAttribute('aria-selected', 'true')
+  await expect(editor.locator('.cm-activeLine:visible')).toContainText('return a + b')
+
+  const dialog = page.getByRole('dialog')
+  await say('mcp db_query {"connection":"real","sql":"SELECT 1"}')
+  await expect(dialog).toContainText('Consultar em real (PROD)')
+  await expect(dialog).toContainText('SELECT 1')
+  await expect(dialog.getByRole('button', { name: 'Recusar' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(screen).toContainText('recusou o pedido')
+
+  await say('mcp tests_run {"target":"all"}')
+  await expect(dialog).toContainText('Todos os testes do projeto')
+  await dialog.getByRole('button', { name: 'Permitir' }).click()
+  await expect(area(page, 'Painel').getByRole('status')).toHaveText('Todos os testes passaram.', { timeout: 20_000 })
+})

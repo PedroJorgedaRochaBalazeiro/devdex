@@ -174,6 +174,37 @@ export interface QueryResult {
   duration: number
 }
 
+export interface EditorSelection {
+  /** Linhas a contar do 1. */
+  from: number
+  to: number
+  text: string
+}
+
+/** O que está aberto no editor, para o Claude saber do que se fala. */
+export interface EditorState {
+  repository: string | null
+  active: string | null
+  selection: EditorSelection | null
+  open: string[]
+  unsaved: string[]
+}
+
+export interface EditorTarget {
+  repository: string
+  path: string
+  line: number | null
+}
+
+/** Pedido do Claude que só avança se o utilizador permitir. */
+export interface Approval {
+  id: string
+  task: string
+  title: string
+  detail: string
+  production: boolean
+}
+
 interface ConnectionParams {
   repository: string
   connection: string
@@ -222,6 +253,9 @@ export interface RpcMethods {
   'conversation.get': { params: { repository: string; key: string }; data: Conversation }
   'conversation.start': { params: { repository: string; key: string; fresh: boolean }; data: null }
   'conversation.stop': { params: { key: string }; data: null }
+  'editor.set': { params: EditorState; data: null }
+  'assistant.poll': { params: null; data: { approvals: Approval[]; open: EditorTarget[] } }
+  'assistant.answer': { params: { id: string; allow: boolean }; data: null }
   'external.open': { params: { url: string }; data: null }
 }
 

@@ -59,7 +59,7 @@ Os ficheiros ignorados pelo Git, os `.env` e as chaves não aparecem nem se abre
 
 Nos ficheiros Python há sugestões ao escrever, erros assinalados e informação ao passar o rato. O painel **Testes** corre o pytest e abre a linha que falhou.
 
-Usa o ambiente do projeto, em `.venv` ou `venv`. Os testes só correm quando carregas num botão, porque podem alterar a base de dados de desenvolvimento.
+Usa o ambiente do projeto, em `.venv` ou `venv`. Os testes só correm quando carregas num botão ou permites um pedido do Claude, porque podem alterar a base de dados de desenvolvimento.
 
 ### Bases de dados
 
@@ -86,6 +86,21 @@ winget install --id Anthropic.ClaudeCode --exact
 ```
 
 O Claude só arranca quando carregas em **Começar conversa**. Na primeira vez, inicias sessão nessa coluna. Fechar o DevDex termina as conversas a correr.
+
+O DevDex dá a essa conversa, por MCP, acesso ao que tens à frente. Podes dizer "explica esta seleção" ou "corre os testes deste ficheiro".
+
+| Ferramenta | O que faz | Autorização |
+|---|---|---|
+| `context` | Tarefa, branch, PR, ficheiro, linha e seleção | Não pede |
+| `editor_open` | Abre um ficheiro no editor | Não pede |
+| `diagnostics` | Erros de um ficheiro Python | Não pede |
+| `tests_results`, `db_connections` | Últimos testes e ligações do projeto | Não pede |
+| `tests_run` | Corre os testes do projeto | **Permitir**, no DevDex |
+| `db_schema`, `db_query`, `console_results` | Tabelas, consultas e último resultado da consola | A do Claude e, em PROD, também **Permitir** |
+
+- As consultas do Claude são sempre só de leitura, com um máximo de 200 linhas.
+- Um pedido sem resposta em 5 minutos, ou fechado com `Esc`, é recusado.
+- Cada conversa só chega ao projeto da sua tarefa. O que o Claude lê é enviado à Anthropic, como o resto da conversa.
 
 O servidor escuta apenas em `127.0.0.1` e cria um token novo a cada arranque. As definições ficam em `%LOCALAPPDATA%\DevDex`.
 
