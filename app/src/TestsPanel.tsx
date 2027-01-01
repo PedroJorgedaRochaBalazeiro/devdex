@@ -5,6 +5,8 @@ import { useLoad } from './useLoad.ts'
 import { usePolling } from './usePolling.ts'
 
 const POLL = 600
+// O Claude também pode começar testes, se o utilizador permitir.
+const IDLE_POLL = 3000
 
 const OUTCOMES: Record<TestResult['outcome'], { text: string; plural: string; tone: string; order: number }> = {
   failed: { text: 'falhou', plural: 'falharam', tone: 'bad', order: 0 },
@@ -26,7 +28,7 @@ export function TestsPanel({ repository, activeFile, onOpen }: Props) {
   const [error, setError] = useState<string | null>(null)
   const run = result?.ok ? result.data : null
   const running = run?.status === 'running'
-  usePolling(reload, POLL, running)
+  usePolling(reload, running ? POLL : IDLE_POLL, true)
 
   async function start(params: RpcMethods['tests.start']['params']): Promise<void> {
     const reply = await rpc('tests.start', params)
@@ -90,7 +92,7 @@ export function TestsPanel({ repository, activeFile, onOpen }: Props) {
       )}
       <div className="scroll tests">
         {run.status === 'idle' && (
-          <p className="notice muted">Os testes podem usar e alterar a base de dados de desenvolvimento do projeto. Só correm quando carregas num botão.</p>
+          <p className="notice muted">Os testes podem usar e alterar a base de dados de desenvolvimento do projeto. Só correm quando carregas num botão ou permites um pedido do Claude.</p>
         )}
         <ul aria-label="Testes">
           {sorted.map(({ id, outcome, path, line, message }) => (

@@ -1,25 +1,32 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { extname, join, resolve, sep } from 'node:path'
-import { TERMINAL_PROTOCOL, type ChangeScope, type RpcMethod, type RpcMethods, type RpcResult, type TextPosition } from '../shared/rpc.ts'
+import { TERMINAL_PROTOCOL, type ChangeScope, type RpcMethod, type RpcMethods, type RpcResult, type EditorSelection, type EditorState, type QueryResult, type TextPosition } from '../shared/rpc.ts'
+import { Approvals } from './approvals.ts'
+import { readJson } from './body.ts'
 import type { Conversations } from './conversations.ts'
 import type { Databases } from './databases.ts'
 import { SafeError } from './errors.ts'
 import { ProjectFiles } from './files.ts'
+import { McpServer, type McpAccess } from './mcp.ts'
 import { run } from './process.ts'
 import type { PythonSupport } from './python.ts'
 import type { TestTarget } from './pytestRunner.ts'
 import type { Services } from './services.ts'
 import { parseLayout, type SettingsStore } from './settings.ts'
 import { connectTerminal, createTerminalServer, parseSize } from './terminal.ts'
+import { Workspace } from './workspace.ts'
 
 const HOST = '127.0.0.1'
 // Cabe um ficheiro de 1 MB, mesmo com todos os caracteres escapados em JSON.
 const MAX_BODY = 8 * 1024 * 1024
 const MAX_SESSION_BODY = 1024
 const MAX_CODE = 1024 * 1024
+const MAX_SELECTION = 20_000
+const MAX_TABS = 200
 const CODE_LIFETIME = 60_000
 
 const SECURITY_HEADERS = {
@@ -106,7 +113,31 @@ function testTarget(params: unknown): TestTarget {
   return { target, path }
 }
 
-function createHandlers({ settings, services, conversations, python, databases }: AppOptions): Handlers {
+function editorState(params: unknown): EditorState {
+  const invalid = new SafeError(400, 'Estado do editor inválido.')
+  const optional = (name: string): string | null => {
+    const value = field(params, name)
+    if (value !== null && typeof value !== 'string') throw invalid
+    return value
+  }
+  const paths = (name: string): string[] => {
+    const value = field(params, name)
+    if (!Array.isArray(value) || value.length > MAX_TABS || !value.every((path) => typeof path === 'string')) throw invalid
+    return value
+  }
+  const chosen = field(params, 'selection')
+  const selection: EditorSelection | null =
+    chosen === null ? null : { from: count(chosen, 'from'), to: count(chosen, 'to'), text: text(chosen, 'text').slice(0, MAX_SELECTION) }
+  return { repository: optional('repository'), active: optional('active'), selection, open: paths('open'), unsaved: paths('unsaved') }
+}
+
+interface HandlerOptions extends AppOptions {
+  approvals: Approvals
+  workspace: Workspace
+  connectMcp: (key: string, repository: string) => McpAccess
+}
+
+function createHandlers({ settings, services, conversations, python, databases, approvals, workspace, connectMcp }: HandlerOptions): Handlers {
   const root = (params: unknown): string => services.getRepositoryPath(repositoryName(params))
   const project = (params: unknown): string => {
     root(params)
@@ -162,13 +193,31 @@ function createHandlers({ settings, services, conversations, python, databases }
       await python.stopTests(root(params))
       return null
     },
+    'database.projects': () =>
+      services.listRepositories().map((name) => ({
+        name,
+        connections: databases.list(name).length,
+        hasEnv: existsSync(join(services.getRepositoryPath(name), '.env')),
+      })),
     'database.connections': (params) => databases.list(project(params)),
     'database.tables': (params) => databases.tables(project(params), text(params, 'connection')),
-    'database.query': (params) => {
+    'database.query': async (params) => {
       const sql = text(params, 'sql')
       const write = field(params, 'write')
       if (!sql.trim() || sql.length > MAX_CODE || sql.includes('\0') || typeof write !== 'boolean') throw new SafeError(400, 'Escreve uma instrução SQL.')
-      return databases.query(project(params), text(params, 'connection'), sql, write)
+      const repository = project(params)
+      const connection = text(params, 'connection')
+      const environment = databases.list(repository).find(({ name }) => name === connection)?.environment ?? 'PROD'
+      const record = (outcome: { result: QueryResult } | { error: string }): void =>
+        workspace.recordConsole(repository, { connection, environment, sql, at: new Date(), outcome })
+      try {
+        const result = await databases.query(repository, connection, sql, write)
+        record({ result })
+        return result
+      } catch (error) {
+        if (error instanceof SafeError) record({ error: error.message })
+        throw error
+      }
     },
     'database.cancel': async (params) => {
       await databases.cancel(project(params), text(params, 'connection'))
@@ -183,11 +232,22 @@ function createHandlers({ settings, services, conversations, python, databases }
     },
     'conversation.start': async (params) => {
       const path = services.getRepositoryPath(repositoryName(params))
-      await conversations.start(taskKey(params), path, field(params, 'fresh') === true)
+      const key = taskKey(params)
+      await conversations.start(key, path, field(params, 'fresh') === true, () => connectMcp(key, repositoryName(params)))
       return null
     },
     'conversation.stop': async (params) => {
       await conversations.stop(taskKey(params))
+      return null
+    },
+    'editor.set': (params) => {
+      workspace.editor = editorState(params)
+      return null
+    },
+    'assistant.poll': () => ({ approvals: approvals.list(), open: workspace.takeOpening() }),
+    'assistant.answer': (params) => {
+      // Só um "sim" explícito permite.
+      approvals.answer(text(params, 'id'), field(params, 'allow') === true)
       return null
     },
     'external.open': async (params) => {
@@ -198,26 +258,6 @@ function createHandlers({ settings, services, conversations, python, databases }
       return null
     },
   }
-}
-
-async function readJson(request: IncomingMessage, limit = MAX_BODY): Promise<Record<string, unknown>> {
-  if (request.headers['content-type'] !== 'application/json') throw new SafeError(415, 'Pedido inválido.')
-  if (Number(request.headers['content-length']) > limit) throw new SafeError(413, 'Pedido demasiado grande.')
-  const chunks: Buffer[] = []
-  let size = 0
-  for await (const chunk of request as AsyncIterable<Buffer>) {
-    size += chunk.length
-    if (size > limit) throw new SafeError(413, 'Pedido demasiado grande.')
-    chunks.push(chunk)
-  }
-  let body: unknown
-  try {
-    body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
-  } catch {
-    throw new SafeError(400, 'Pedido inválido.')
-  }
-  if (typeof body !== 'object' || body === null) throw new SafeError(400, 'Pedido inválido.')
-  return body as Record<string, unknown>
 }
 
 function send(response: ServerResponse, status: number, body: RpcResult<unknown>): void {
@@ -238,15 +278,20 @@ export interface AppOptions {
   conversations: Conversations
   python: PythonSupport
   databases: Databases
+  /** Tempo até recusar um pedido do Claude sem resposta. */
+  approvalTimeout?: number
 }
 
 export async function startApp(options: AppOptions): Promise<App> {
   const dist = resolve(options.distDir)
-  const handlers = createHandlers(options)
   const token = randomBytes(32).toString('base64url')
   const expected = Buffer.from(token)
   const codes = new Map<string, number>()
   let origin = ''
+  const approvals = new Approvals(options.approvalTimeout)
+  const workspace = new Workspace()
+  const mcp = new McpServer({ ...options, approvals, workspace })
+  const handlers = createHandlers({ ...options, approvals, workspace, connectMcp: (key, repository) => mcp.open(`${origin}/mcp`, key, repository) })
 
   function isToken(value: string | undefined): boolean {
     const received = Buffer.from(value ?? '')
@@ -268,7 +313,7 @@ export async function startApp(options: AppOptions): Promise<App> {
     if (!isToken(/^Bearer (.+)$/.exec(request.headers.authorization ?? '')?.[1])) throw new SafeError(401, 'Sessão inválida. Abre o DevDex outra vez.')
     if (path !== '/api/rpc') throw new SafeError(404, 'Pedido desconhecido.')
 
-    const { method, params } = await readJson(request)
+    const { method, params } = await readJson(request, MAX_BODY)
     if (typeof method !== 'string' || !Object.hasOwn(handlers, method)) throw new SafeError(404, 'Pedido desconhecido.')
     send(response, 200, { ok: true, data: await handlers[method as RpcMethod](params) })
   }
@@ -293,6 +338,7 @@ export async function startApp(options: AppOptions): Promise<App> {
       // Impede que outro domínio apontado para 127.0.0.1 chegue aqui (DNS rebinding).
       if (`http://${request.headers.host}` !== origin) throw new SafeError(403, 'Endereço recusado.')
       const path = (request.url ?? '/').split('?')[0] ?? '/'
+      if (path === '/mcp') return mcp.handle(request, response)
       await (path.startsWith('/api/') ? handleApi : handleStatic)(path, request, response)
     }
     run().catch((error: unknown) => {

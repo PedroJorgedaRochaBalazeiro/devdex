@@ -23,6 +23,7 @@ Skills do Claude Code (PowerShell, em `skills` e `scripts`) e um IDE local (`app
 - Os testes do IDE precisam de `app/.venv` com o pytest: em `app`, `python -m venv .venv` e `.venv\Scripts\python.exe -m pip install "pytest>=9,<10"`.
 - Bases de dados em `server/databases.ts`. Não enfraquecer a proteção: PROD só de leitura, `BEGIN READ ONLY` mais a lista de instruções permitidas, uma instrução por pedido e TLS fora deste PC. Passwords só no Gestor de Credenciais.
 - Os testes de bases de dados criam um PostgreSQL temporário (`tests/postgres.ts`); nunca usar as ligações do utilizador.
+- MCP em `server/mcp.ts`, só para as conversas que o DevDex arranca: um token por conversa, nunca em ficheiros nem na linha de comandos, e só o projeto dessa tarefa. Consultas sempre só de leitura. PROD e `tests_run` passam por `Approvals`; nunca os tornar automáticos.
 - Segredos só no servidor. Ao utilizador, só mensagens de `SafeError`; os detalhes ficam na consola.
 - Não enfraquecer as verificações de Host, Origin, token e CSP.
 - O Smart App Control bloqueia executáveis não assinados: testar neste PC qualquer dependência nativa e nunca contornar a proteção.

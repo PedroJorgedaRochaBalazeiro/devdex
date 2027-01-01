@@ -137,3 +137,11 @@ test('fora deste PC recusa ligações sem TLS', async () => {
   server.close()
   expect(Buffer.concat(received)).toHaveLength(8)
 })
+
+test('a leitura do Claude respeita o limite e nunca escreve, mesmo em DEV', async () => {
+  const many = await databases.read('app', 'DEV', 'SELECT generate_series(1, 1000)', 200)
+  expect(many.rows).toHaveLength(200)
+  expect(many.truncated).toBe(true)
+  await expect(databases.read('app', 'DEV', 'DELETE FROM pessoas', 200)).rejects.toThrow('Em só leitura')
+  await expect(databases.read('app', 'DEV', 'WITH x AS (DELETE FROM pessoas RETURNING 1) SELECT * FROM x', 200)).rejects.toThrow('só de leitura')
+})

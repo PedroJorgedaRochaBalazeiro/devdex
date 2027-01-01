@@ -20,6 +20,6 @@ Servidor local em Node com a interface numa janela do Edge. O Electron foi posto
 - [x] **4. Editor:** ficheiros, pesquisa, diff e blame
 - [x] **5. Python:** autocomplete, diagnósticos e pytest
 - [x] **6. PostgreSQL:** explorador e consola com proteção de PROD
-- [ ] **7. Servidor MCP:** contexto do IDE disponível para o Claude
+- [x] **7. Servidor MCP:** contexto, editor, testes e bases de dados disponíveis para o Claude
 
 Mais tarde: Teams e `/kickoff`.

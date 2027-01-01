@@ -62,8 +62,11 @@ test('uma segunda janela substitui a primeira e define o tamanho', async () => {
   const second = view('DEV-1', { cols: 90, rows: 20 })
   expect(first.seen.closed).toBe('replaced')
 
-  conversations.input('DEV-1', 'tamanho\r')
-  await sees(second.seen, 'tamanho: 90x20')
+  // O Windows aplica o tamanho novo um pouco depois: volta a perguntar até o ver.
+  await vi.waitFor(() => {
+    conversations.input('DEV-1', 'tamanho\r')
+    expect(second.seen.text).toContain('tamanho: 90x20')
+  }, { timeout: WAIT, interval: 300 })
 }, 15_000)
 
 test('retoma a conversa guardada e só a troca a pedido', async () => {

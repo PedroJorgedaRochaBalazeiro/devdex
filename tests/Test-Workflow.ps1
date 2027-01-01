@@ -181,10 +181,12 @@ exit 1
     git -C $repo push -q origin $branch; Set-Db @{ sha = (git -C $repo rev-parse HEAD) }
     Assert 'um commit novo invalida a aprovação' ((Get-ErrorText { & $finish -Key DEV-7 -Merge $code }) -match 'mudou' -and -not ((Get-Db).writes -match '^merge'))
     $code = [regex]::Match(((& $finish -Key DEV-7) -join "`n"), 'Código: (\w+)').Groups[1].Value
+    git -C "$temp\origin.git" branch -q -D $branch # O GitHub apaga-a no merge.
     $null = & $finish -Key DEV-7 -Merge $code
     $now = Get-Db; $call = [string]@($now.writes -match '^merge')[0]
     Assert 'integra só o commit aprovado' ($call -match "--squash .*--match-head-commit $($now.sha)" -and $call -notmatch '--admin|--auto')
     Assert 'fecha o issue, tira a etiqueta e conclui no Jira' ($now.items[0].state -eq 'closed' -and (@($now.items[0].labels | ForEach-Object name) -join ',') -eq 'bug' -and -not @($now.items[1].labels) -and $jira.status -eq 'Concluído')
+    Assert 'limpa a referência da branch apagada' (-not (git -C $repo branch -r --list "origin/$branch"))
     Assert 'volta à main' ((git -C $repo branch --show-current) -eq 'main')
     $jira.status = 'In Review'
     $preview = (& $finish -Key DEV-7) -join "`n"; $null = & $finish -Key DEV-7 -Merge $code

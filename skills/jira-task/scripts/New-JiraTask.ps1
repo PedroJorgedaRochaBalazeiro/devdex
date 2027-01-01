@@ -30,7 +30,7 @@ $hash = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes("$project`n$raw`n$templa
 $code = [BitConverter]::ToString($hash, 0, 4).Replace('-', '').ToLowerInvariant()
 
 # Jira: tipo disponível e duplicados em aberto (só leitura)
-$names = @{ Tarefa = 'Tarefa', 'Task'; Bug = 'Bug', 'Erro'; Épico = 'Épico', 'Epic' }[[string]$task.type]
+$names = @{ Tarefa = 'Tarefa', 'Task'; Bug = 'Bug', 'Erro', 'Problema'; Épico = 'Épico', 'Epic' }[[string]$task.type]
 $types = (Invoke-JiraApi "rest/api/3/project/$project").issueTypes
 $type = @($types | Where-Object { $_.name -in $names })[0]
 if (-not $type) { throw "O projeto $project não tem o tipo $($task.type). Adiciona-o nas definições do projeto no Jira." }

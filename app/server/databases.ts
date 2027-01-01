@@ -177,14 +177,17 @@ export class Databases {
     }
   }
 
+  /** Falha se a instrução não puder correr só em leitura. */
+  checkRead(sql: string): void {
+    // A transação READ ONLY não chega: deixa passar COPY … TO PROGRAM, que corre programas no servidor.
+    if (!READ_STATEMENTS.has(firstKeyword(sql))) throw new SafeError(422, `Em só leitura, usa ${[...READ_STATEMENTS].join(', ')}.`)
+  }
+
   async #execute(project: string, name: string, sql: string, write: boolean, limit: number, maxCell: number): Promise<QueryResult> {
     const entry = this.#stored(project).find((other) => other.name === name)
     if (!entry) throw new SafeError(404, 'Essa ligação já não existe.')
     if (write && environmentOf(entry) === 'PROD') throw new SafeError(403, 'As ligações de PROD são só de leitura.')
-    // A transação READ ONLY não chega: deixa passar COPY … TO PROGRAM, que corre programas no servidor.
-    if (!write && !READ_STATEMENTS.has(firstKeyword(sql))) {
-      throw new SafeError(422, `Em só leitura, usa ${[...READ_STATEMENTS].join(', ')}.`)
-    }
+    if (!write) this.checkRead(sql)
     const key = `${project}/${name}`
     if (this.#running.has(key)) throw new SafeError(409, 'Já há uma consulta a correr nesta ligação.')
     const session: Session = { client: null!, cancelled: false }
@@ -222,6 +225,11 @@ export class Databases {
 
   query(project: string, name: string, sql: string, write: boolean): Promise<QueryResult> {
     return this.#execute(project, name, sql, write, MAX_ROWS, MAX_CELL)
+  }
+
+  /** Consulta do Claude: nunca escreve, seja qual for a ligação. */
+  read(project: string, name: string, sql: string, rows: number): Promise<QueryResult> {
+    return this.#execute(project, name, sql, false, rows, MAX_CELL)
   }
 
   async tables(project: string, name: string): Promise<DatabaseTable[]> {

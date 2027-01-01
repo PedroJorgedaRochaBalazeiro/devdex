@@ -691,3 +691,37 @@ button.small[aria-pressed='true'] {
   top: 0;
   background: var(--raised);
 }
+
+.approval {
+  width: min(640px, 90vw);
+  margin: 15vh auto auto;
+  padding: 20px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  color: var(--text);
+  background: var(--raised);
+}
+
+.approval::backdrop {
+  background: rgb(0 0 0 / 60%);
+}
+
+.approval[data-production='true'] {
+  border-color: var(--danger);
+}
+
+.approval pre {
+  max-height: 40vh;
+  margin: 12px 0;
+  padding: 10px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bg);
+}
+
+.approval .choices {
+  margin-bottom: 12px;
+}
