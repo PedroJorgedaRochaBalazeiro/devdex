@@ -3,6 +3,7 @@ import { Group, Panel, Separator } from 'react-resizable-panels'
 import type { Layout } from '../shared/rpc.ts'
 import { AREAS, areaElementId, focusArea, type Area } from './areas.ts'
 import { Changes, FileTree, Search, SEARCH_INPUT } from './Explorer.tsx'
+import { DatabasePanel } from './DatabasePanel.tsx'
 import { EditorTabs } from './EditorTabs.tsx'
 import { ConversationView } from './ConversationView.tsx'
 import { Palette } from './Palette.tsx'
@@ -21,6 +22,9 @@ const loadRunning = () => rpc('conversation.running', null)
 
 const VIEWS = { tasks: 'Tarefas', files: 'Ficheiros', changes: 'Alterações', search: 'Pesquisa' } as const
 type View = keyof typeof VIEWS
+
+const PANELS = { tests: 'Testes', database: 'Base de dados' } as const
+type PanelView = keyof typeof PANELS
 
 const baseName = (path: string): string => path.split('/').at(-1)!
 
@@ -52,6 +56,7 @@ export function App({ initialLayout, initialTask }: { initialLayout: Layout; ini
   const current = tasks.result?.ok ? tasks.result.data.find(({ key }) => key === selected) : undefined
   const repository = current?.repository ?? null
   const [view, setView] = useState<View>('tasks')
+  const [panel, setPanel] = useState<PanelView>('tests')
   const [tabs, setTabs] = useState<Tab[]>([])
   const [activeTab, setActiveTab] = useState(TASK_TAB)
   const [dirty, setDirty] = useState<ReadonlySet<string>>(new Set())
@@ -256,15 +261,29 @@ export function App({ initialLayout, initialTask }: { initialLayout: Layout; ini
           <Separator className="separator" aria-label="Altura do painel" />
           <Panel id="panel" minSize={90}>
             <AreaView area={AREAS.panel}>
+              <div className="views" role="group" aria-label="Painéis">
+                {Object.entries(PANELS).map(([id, title]) => (
+                  <button key={id} type="button" aria-pressed={panel === id} onClick={() => setPanel(id as PanelView)}>
+                    {title}
+                  </button>
+                ))}
+              </div>
               {repository ? (
-                <TestsPanel
-                  key={repository}
-                  repository={repository}
-                  activeFile={activePath && isPython(activePath) ? activePath : null}
-                  onOpen={openFile}
-                />
+                <>
+                  <div className="tab-panel" hidden={panel !== 'tests'}>
+                    <TestsPanel
+                      key={repository}
+                      repository={repository}
+                      activeFile={activePath && isPython(activePath) ? activePath : null}
+                      onOpen={openFile}
+                    />
+                  </div>
+                  <div className="tab-panel" hidden={panel !== 'database'}>
+                    <DatabasePanel key={repository} repository={repository} />
+                  </div>
+                </>
               ) : (
-                <p className="notice muted">Escolhe uma tarefa com um repositório local para correres os testes dele.</p>
+                <p className="notice muted">Escolhe uma tarefa com um repositório local para usares os testes e as bases de dados dele.</p>
               )}
             </AreaView>
           </Panel>

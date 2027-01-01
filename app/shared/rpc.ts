@@ -146,6 +146,39 @@ export interface TestRun {
   output: string
 }
 
+export interface DatabaseConnection {
+  name: string
+  /** PROD é sempre só de leitura. */
+  environment: 'DEV' | 'TEST' | 'PROD'
+  host: string
+  port: number
+  database: string
+  user: string
+}
+
+export interface DatabaseTable {
+  schema: string
+  name: string
+  kind: 'table' | 'view'
+  columns: { name: string; type: string; nullable: boolean; primary: boolean }[]
+}
+
+export interface QueryResult {
+  columns: string[]
+  rows: (string | null)[][]
+  /** Há mais linhas do que as mostradas. */
+  truncated: boolean
+  command: string | null
+  /** Linhas alteradas, quando a instrução não devolve resultados. */
+  affected: number | null
+  duration: number
+}
+
+interface ConnectionParams {
+  repository: string
+  connection: string
+}
+
 interface CodeParams {
   repository: string
   path: string
@@ -181,6 +214,10 @@ export interface RpcMethods {
   'tests.start': { params: { repository: string; target: 'all' | 'failed' } | { repository: string; target: 'file'; path: string }; data: null }
   'tests.state': { params: { repository: string }; data: TestRun }
   'tests.stop': { params: { repository: string }; data: null }
+  'database.connections': { params: { repository: string }; data: DatabaseConnection[] }
+  'database.tables': { params: ConnectionParams; data: DatabaseTable[] }
+  'database.query': { params: ConnectionParams & { sql: string; write: boolean }; data: QueryResult }
+  'database.cancel': { params: ConnectionParams; data: null }
   'conversation.running': { params: null; data: string[] }
   'conversation.get': { params: { repository: string; key: string }; data: Conversation }
   'conversation.start': { params: { repository: string; key: string; fresh: boolean }; data: null }

@@ -125,6 +125,30 @@ try {
     git -C $repo rm -qf --cached .env
     ('gh' + 'p_' + 'a' * 36) | Set-Content "$repo\b.txt"; git -C $repo add b.txt; git -C $repo commit -qm c 2>$null
     Assert 'o hook recusa tokens' ($LASTEXITCODE -ne 0)
+    # Ligações a bases de dados: password no Gestor de Credenciais, nunca no ficheiro nem na saída
+    $ErrorActionPreference = 'Stop'
+    $project = 'teste-' + [guid]::NewGuid().ToString('N')
+    $connections = "$temp\databases.json"
+    $set = "$root\scripts\Set-DatabaseConnection.ps1"
+    New-Item -ItemType Directory "$temp\repo\$project\.git" | Out-Null
+    "A=1`nDATABASE_URL=`"postgresql+psycopg://ana:s%40gr%C3%A9do@127.0.0.1:5433/loja?x=1`"`nMAU=postgresql://ana:segredo" | Set-Content "$temp\repo\$project\.env" -Encoding UTF8
+    try {
+        $output = & $set -Project $project -Name DEV -Environment DEV -FromEnv DATABASE_URL -Path $connections 6>&1 | Out-String
+        $output += & $set -Project $project -Name OUTRA -Environment TEST -FromEnv DATABASE_URL -Path $connections 6>&1 | Out-String
+        $file = Get-Content $connections -Raw -Encoding UTF8
+        $saved = @($file | ConvertFrom-Json | ForEach-Object { $_ })
+        Assert 'guarda a ligação a partir do .env' ($saved.Count -eq 2 -and $saved[0].host -eq '127.0.0.1' -and $saved[0].port -eq 5433 -and $saved[0].database -eq 'loja')
+        Assert 'não mostra nem escreve a password' (($output + $file) -notmatch 's(@|%40)gr')
+        $password = & powershell -NoProfile -ExecutionPolicy Bypass -File "$root\scripts\Get-DatabasePassword.ps1" -Target "DevDex:$project/DEV"
+        Assert 'lê a password do Gestor de Credenciais' ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($password)) -ceq 's@grédo')
+        $message = Get-ErrorText { & $set -Project $project -Name X -Environment DEV -FromEnv MAU -Path $connections }
+        Assert 'um endereço inválido não revela a password' ($message -match 'MAU' -and $message -notmatch 'segredo')
+        Assert 'exige o ambiente' ((Get-ErrorText { & $set -Project $project -Name X -FromEnv DATABASE_URL -Path $connections }) -match 'ambiente')
+    } finally {
+        foreach ($name in 'DEV', 'OUTRA') { & $set -Project $project -Name $name -Remove -Path $connections 6>$null }
+    }
+    $null = & powershell -NoProfile -ExecutionPolicy Bypass -File "$root\scripts\Get-DatabasePassword.ps1" -Target "DevDex:$project/DEV"
+    Assert 'remove a ligação e a password' ($LASTEXITCODE -eq 1 -and @(Get-Content $connections -Raw | ConvertFrom-Json | ForEach-Object { $_ }).Count -eq 0)
 } finally {
     $env:JIRA_EMAIL = $oldEmail; $env:JIRA_API_TOKEN = $oldToken; $env:DEVDEX_CONFIG = $oldConfig
     foreach ($link in 'exemplo', 'jira-task', 'task-analyse') {

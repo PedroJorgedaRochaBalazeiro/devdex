@@ -61,6 +61,22 @@ Nos ficheiros Python há sugestões ao escrever, erros assinalados e informaçã
 
 Usa o ambiente do projeto, em `.venv` ou `venv`. Os testes só correm quando carregas num botão, porque podem alterar a base de dados de desenvolvimento.
 
+### Bases de dados
+
+O painel **Base de dados** mostra as tabelas e corre SQL em PostgreSQL. Cada ligação é guardada por ti, com a password no Gestor de Credenciais do Windows:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/Set-DatabaseConnection.ps1 -Project job-tracker -Name local -Environment DEV -FromEnv DATABASE_URL
+```
+
+Sem `-FromEnv`, o script pergunta os dados. Com `-Remove`, apaga a ligação.
+
+- **PROD** é sempre só de leitura, e qualquer ligação com `prod` no nome, no servidor ou na base de dados conta como PROD.
+- **DEV** e **TEST** só alteram dados se ativares **Permitir alterações** e confirmares cada execução.
+- Corre uma instrução de cada vez, com um máximo de 500 linhas e 30 segundos. Fora deste PC, exige TLS com um certificado válido.
+
+Uma consulta só de leitura ainda pode chamar funções do servidor. Em PROD, usa também um utilizador do PostgreSQL só com permissão de leitura.
+
 ### Conversa do Claude
 
 A coluna Claude tem uma conversa por tarefa, na pasta do projeto, que podes retomar depois de fechar o DevDex. Usa o comando `claude` com a tua conta e as tuas definições, incluindo o modo de permissões:

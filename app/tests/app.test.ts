@@ -7,6 +7,7 @@ import { WebSocket } from 'ws'
 import { startApp, type App } from '../server/app.ts'
 import { Conversations } from '../server/conversations.ts'
 import { SettingsStore } from '../server/settings.ts'
+import { Databases } from '../server/databases.ts'
 import { PythonSupport } from '../server/python.ts'
 import type { Services } from '../server/services.ts'
 import { DEFAULT_LAYOUT } from '../shared/rpc.ts'
@@ -70,6 +71,7 @@ beforeAll(async () => {
     services,
     conversations: new Conversations({ dataDir: dir, transcriptsDir: dir, command: async () => fakeClaude }),
     python: new PythonSupport(),
+    databases: new Databases(join(dir, 'databases.json')),
   })
   const url = new URL(app.createLaunchUrl())
   origin = url.origin
@@ -233,4 +235,13 @@ test('o apoio ao Python recusa pedidos que não sejam de Python', async () => {
   const reply = await rpc('tests.start', { repository: 'app', target: 'all' })
   expect(reply.status).toBe(409)
   expect(reply.text).toContain('não tem um ambiente Python')
+})
+
+test('a consola SQL recusa pedidos incompletos', async () => {
+  const query = { repository: 'app', connection: 'DEV', sql: 'SELECT 1', write: false }
+  for (const change of [{ sql: ' ' }, { sql: 'a\0' }, { write: 'sim' }, { write: undefined }, { connection: 1 }]) {
+    expect((await rpc('database.query', { ...query, ...change })).status, JSON.stringify(change)).toBe(400)
+  }
+  expect((await rpc('database.query', query)).status).toBe(404)
+  expect((await rpc('database.connections', { repository: 'app' })).text).toContain('"data":[]')
 })

@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net'
 import { extname, join, resolve, sep } from 'node:path'
 import { TERMINAL_PROTOCOL, type ChangeScope, type RpcMethod, type RpcMethods, type RpcResult, type TextPosition } from '../shared/rpc.ts'
 import type { Conversations } from './conversations.ts'
+import type { Databases } from './databases.ts'
 import { SafeError } from './errors.ts'
 import { ProjectFiles } from './files.ts'
 import { run } from './process.ts'
@@ -105,8 +106,12 @@ function testTarget(params: unknown): TestTarget {
   return { target, path }
 }
 
-function createHandlers({ settings, services, conversations, python }: AppOptions): Handlers {
+function createHandlers({ settings, services, conversations, python, databases }: AppOptions): Handlers {
   const root = (params: unknown): string => services.getRepositoryPath(repositoryName(params))
+  const project = (params: unknown): string => {
+    root(params)
+    return repositoryName(params)
+  }
   const files = (params: unknown): ProjectFiles => new ProjectFiles(run, root(params))
   return {
     'layout.get': () => settings.layout,
@@ -155,6 +160,18 @@ function createHandlers({ settings, services, conversations, python }: AppOption
     'tests.state': (params) => python.testState(root(params)),
     'tests.stop': async (params) => {
       await python.stopTests(root(params))
+      return null
+    },
+    'database.connections': (params) => databases.list(project(params)),
+    'database.tables': (params) => databases.tables(project(params), text(params, 'connection')),
+    'database.query': (params) => {
+      const sql = text(params, 'sql')
+      const write = field(params, 'write')
+      if (!sql.trim() || sql.length > MAX_CODE || sql.includes('\0') || typeof write !== 'boolean') throw new SafeError(400, 'Escreve uma instrução SQL.')
+      return databases.query(project(params), text(params, 'connection'), sql, write)
+    },
+    'database.cancel': async (params) => {
+      await databases.cancel(project(params), text(params, 'connection'))
       return null
     },
     'conversation.running': () => conversations.running(),
@@ -220,6 +237,7 @@ export interface AppOptions {
   services: Services
   conversations: Conversations
   python: PythonSupport
+  databases: Databases
 }
 
 export async function startApp(options: AppOptions): Promise<App> {
@@ -322,7 +340,7 @@ export async function startApp(options: AppOptions): Promise<App> {
       return `${origin}/#code=${code}`
     },
     close: async () => {
-      await Promise.all([options.conversations.close(), options.python.close()])
+      await Promise.all([options.conversations.close(), options.python.close(), options.databases.close()])
       for (const client of terminals.clients) client.terminate()
       await new Promise<void>((done) => {
         server.close(() => done())
