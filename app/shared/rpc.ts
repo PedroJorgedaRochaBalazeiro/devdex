@@ -72,6 +72,41 @@ export interface Conversation {
   onTaskBranch: boolean
 }
 
+export interface FileContent {
+  /** Sempre com \n; ao guardar, o servidor repõe os fins de linha do ficheiro. */
+  content: string
+  /** Resumo do ficheiro lido. Ao guardar, prova que ninguém o alterou entretanto. */
+  version: string
+  /** Razão para não se poder editar; null se puder. */
+  readOnly: string | null
+}
+
+export type WriteResult = { saved: true; version: string } | { saved: false }
+
+export interface SearchResult {
+  matches: { path: string; line: number; text: string }[]
+  truncated: boolean
+}
+
+/** Alterações desde que a branch saiu da main, ou só as que não estão em commit. */
+export type ChangeScope = 'task' | 'uncommitted'
+
+export interface ChangedFile {
+  path: string
+  status: 'added' | 'modified' | 'deleted'
+}
+
+export interface FileDiff {
+  before: string | null
+  after: string | null
+}
+
+export interface Blame {
+  commits: Record<string, { author: string; time: number; summary: string; committed: boolean }>
+  /** Commit de cada linha. */
+  lines: string[]
+}
+
 /** O token segue como subprotocolo: um WebSocket do browser não aceita cabeçalhos. */
 export const TERMINAL_PROTOCOL = 'devdex'
 export const TERMINAL_CLOSED = { ended: 4000, replaced: 4001 } as const
@@ -86,6 +121,13 @@ export interface RpcMethods {
   'tasks.list': { params: null; data: TaskSummary[] }
   'tasks.get': { params: { key: string }; data: TaskDetail }
   'repository.state': { params: { repository: string; key: string }; data: RepositoryState }
+  'files.list': { params: { repository: string }; data: string[] }
+  'files.read': { params: { repository: string; path: string }; data: FileContent }
+  'files.write': { params: { repository: string; path: string; content: string; version: string }; data: WriteResult }
+  'files.search': { params: { repository: string; query: string }; data: SearchResult }
+  'files.blame': { params: { repository: string; path: string }; data: Blame }
+  'changes.list': { params: { repository: string; scope: ChangeScope }; data: ChangedFile[] }
+  'changes.diff': { params: { repository: string; scope: ChangeScope; path: string }; data: FileDiff }
   'conversation.running': { params: null; data: string[] }
   'conversation.get': { params: { repository: string; key: string }; data: Conversation }
   'conversation.start': { params: { repository: string; key: string; fresh: boolean }; data: null }
