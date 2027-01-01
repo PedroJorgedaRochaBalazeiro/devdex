@@ -2,9 +2,12 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Group, Panel, Separator } from 'react-resizable-panels'
 import type { Layout } from '../shared/rpc.ts'
 import { AREAS, areaElementId, focusArea, type Area } from './areas.ts'
+import { Changes, FileTree, Search, SEARCH_INPUT } from './Explorer.tsx'
+import { EditorTabs } from './EditorTabs.tsx'
 import { ConversationView } from './ConversationView.tsx'
 import { Palette } from './Palette.tsx'
 import { rpc } from './rpc.ts'
+import { diffTab, fileTab, TASK_TAB, type Tab } from './tabs.ts'
 import { TaskList } from './TaskList.tsx'
 import { TaskView } from './TaskView.tsx'
 import { useLoad } from './useLoad.ts'
@@ -13,6 +16,11 @@ const SAVE_DELAY = 200
 
 const loadTasks = () => rpc('tasks.list', null)
 const loadRunning = () => rpc('conversation.running', null)
+
+const VIEWS = { tasks: 'Tarefas', files: 'Ficheiros', changes: 'Alterações', search: 'Pesquisa' } as const
+type View = keyof typeof VIEWS
+
+const baseName = (path: string): string => path.split('/').at(-1)!
 
 function AreaView({ area, actions, children }: { area: Area; actions?: ReactNode; children?: ReactNode }) {
   return (
@@ -40,20 +48,36 @@ export function App({ initialLayout, initialTask }: { initialLayout: Layout; ini
   const tasks = useLoad(loadTasks)
   const running = useLoad(loadRunning)
   const current = tasks.result?.ok ? tasks.result.data.find(({ key }) => key === selected) : undefined
+  const repository = current?.repository ?? null
+  const [view, setView] = useState<View>('tasks')
+  const [tabs, setTabs] = useState<Tab[]>([])
+  const [activeTab, setActiveTab] = useState(TASK_TAB)
+  const [dirty, setDirty] = useState<ReadonlySet<string>>(new Set())
   const layout = useRef(initialLayout)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent): void {
       // Ctrl+Alt é o AltGr dos teclados portugueses: não é um atalho.
-      if (!event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return
+      if (!event.ctrlKey || event.altKey || event.metaKey) return
+      const key = event.key.toLowerCase()
+      if (event.shiftKey) {
+        if (key !== 'f') return
+        event.preventDefault()
+        event.stopPropagation()
+        setView('search')
+        document.getElementById(SEARCH_INPUT)?.focus()
+        return
+      }
+      // Quem guarda é o separador ativo; aqui só se evita a caixa de guardar página do Edge.
+      if (key === 's') event.preventDefault()
       const area = Object.values(AREAS).find(({ digit }) => digit && event.code === `Digit${digit}`)
       if (area) {
         event.preventDefault()
         event.stopPropagation()
         document.querySelector('dialog')?.close()
         focusArea(area.id)
-      } else if (event.key.toLowerCase() === 'p') {
+      } else if (key === 'p') {
         event.preventDefault()
         event.stopPropagation()
         setPaletteOpen(true)
@@ -63,11 +87,48 @@ export function App({ initialLayout, initialTask }: { initialLayout: Layout; ini
     return () => window.removeEventListener('keydown', onKeyDown, { capture: true })
   }, [])
 
-  const select = useCallback(async (key: string) => {
+  useEffect(() => {
+    if (dirty.size === 0) return
+    const warn = (event: BeforeUnloadEvent): void => event.preventDefault()
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirty])
+
+  const markDirty = useCallback((id: string, value: boolean) => {
+    setDirty((previous) => {
+      if (previous.has(id) === value) return previous
+      const next = new Set(previous)
+      if (value) next.add(id)
+      else next.delete(id)
+      return next
+    })
+  }, [])
+
+  const openTab = useCallback((tab: Tab) => {
+    setTabs((previous) => (previous.some(({ id }) => id === tab.id) ? previous.map((old) => (old.id === tab.id ? tab : old)) : [...previous, tab]))
+    setActiveTab(tab.id)
+  }, [])
+  const openFile = useCallback((path: string, line?: number) => repository && openTab(fileTab(repository, path, line)), [repository, openTab])
+
+  function closeTab(id: string): void {
+    const index = tabs.findIndex((tab) => tab.id === id)
+    if (dirty.has(id) && !confirm(`Fechar ${baseName(tabs[index]!.path)} sem guardar as alterações?`)) return
+    if (id === activeTab) setActiveTab((tabs[index + 1] ?? tabs[index - 1])?.id ?? TASK_TAB)
+    setTabs(tabs.filter((tab) => tab.id !== id))
+  }
+
+  async function select(key: string): Promise<void> {
+    const next = tasks.result?.ok ? (tasks.result.data.find((task) => task.key === key)?.repository ?? null) : null
+    // Os ficheiros abertos só fazem sentido no projeto a que pertencem.
+    const leaving = tabs.filter((tab) => tab.repository !== next)
+    const unsaved = leaving.filter(({ id }) => dirty.has(id)).map(({ path }) => baseName(path))
+    if (unsaved.length && !confirm(`Mudar de projeto sem guardar as alterações?\n\n${unsaved.join('\n')}`)) return
+    setTabs(tabs.filter((tab) => tab.repository === next))
+    setActiveTab(TASK_TAB)
     setSelected(key)
     const result = await rpc('selection.set', { key })
     setError(result.ok ? null : result.error)
-  }, [])
+  }
 
   function refresh(): void {
     tasks.reload()
@@ -122,22 +183,49 @@ export function App({ initialLayout, initialTask }: { initialLayout: Layout; ini
                     </button>
                   }
                 >
-                  <TaskList
-                    result={tasks.result}
-                    running={running.result?.ok ? running.result.data : []}
-                    selected={selected}
-                    onSelect={(key) => void select(key)}
-                  />
+                  <div className="views" role="group" aria-label="Vistas">
+                    {Object.entries(VIEWS).map(([id, title]) => (
+                      <button key={id} type="button" aria-pressed={view === id} onClick={() => setView(id as View)}>
+                        {title}
+                      </button>
+                    ))}
+                  </div>
+                  {view === 'tasks' ? (
+                    <TaskList
+                      result={tasks.result}
+                      running={running.result?.ok ? running.result.data : []}
+                      selected={selected}
+                      onSelect={(key) => void select(key)}
+                    />
+                  ) : !repository ? (
+                    <p className="notice muted">Escolhe uma tarefa com um repositório local para veres os ficheiros.</p>
+                  ) : view === 'files' ? (
+                    <FileTree key={repository} repository={repository} onOpen={openFile} />
+                  ) : view === 'changes' ? (
+                    <Changes key={repository} repository={repository} onOpen={(path, scope) => openTab(diffTab(repository, path, scope))} />
+                  ) : (
+                    <Search key={repository} repository={repository} onOpen={openFile} />
+                  )}
                 </AreaView>
               </Panel>
-              <Separator className="separator" aria-label="Largura das tarefas" />
+              <Separator className="separator" aria-label="Largura do explorador" />
               <Panel id="editor" minSize={260}>
                 <AreaView area={AREAS.editor}>
-                  {selected ? (
-                    <TaskView key={selected} taskKey={selected} round={round} />
-                  ) : (
-                    <p className="notice muted">Escolhe uma tarefa para a veres aqui.</p>
-                  )}
+                  <EditorTabs
+                    tabs={tabs}
+                    active={activeTab}
+                    dirty={dirty}
+                    onSelect={setActiveTab}
+                    onClose={closeTab}
+                    onDirty={markDirty}
+                    onOpenFile={(project, path) => openTab(fileTab(project, path))}
+                  >
+                    {selected ? (
+                      <TaskView key={selected} taskKey={selected} round={round} />
+                    ) : (
+                      <p className="notice muted">Escolhe uma tarefa para a veres aqui.</p>
+                    )}
+                  </EditorTabs>
                 </AreaView>
               </Panel>
               <Separator className="separator" aria-label="Largura do Claude" />
@@ -171,7 +259,7 @@ export function App({ initialLayout, initialTask }: { initialLayout: Layout; ini
       <footer className="statusbar" role="status" data-error={error !== null}>
         {error ?? 'Ligado'}
       </footer>
-      {paletteOpen && <Palette onClose={() => setPaletteOpen(false)} />}
+      {paletteOpen && <Palette repository={repository} onOpenFile={openFile} onClose={() => setPaletteOpen(false)} />}
     </div>
   )
 }

@@ -4,7 +4,6 @@ import { Terminal } from '@xterm/xterm'
 import { useEffect, useRef, useState } from 'react'
 import { TERMINAL_CLOSED, type TerminalMessage } from '../shared/rpc.ts'
 import { openTerminalSocket, rpc } from './rpc.ts'
-import './cspStyles.ts'
 
 const THEME = {
   background: '#06062e',

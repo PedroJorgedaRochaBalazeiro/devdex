@@ -1,4 +1,5 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test as base, type Locator, type Page } from '@playwright/test'
@@ -16,6 +17,7 @@ const TASKS = [
   summary('DEV-1', 'Concluído', 'done', 'app'),
   summary('DEV-2', 'A fazer', 'todo', null),
   summary('DEV-3', 'Em Progresso', 'active', 'app'),
+  summary('DEV-4', 'A fazer', 'todo', 'outro'),
 ]
 const DESCRIPTION: AdfNode = {
   type: 'doc',
@@ -29,8 +31,20 @@ const DESCRIPTION: AdfNode = {
   ],
 }
 
+function createRepository(path: string): void {
+  const git = (...args: string[]) => execFileSync('git', ['-C', path, ...args], { stdio: 'pipe' })
+  mkdirSync(join(path, 'src'), { recursive: true })
+  git('init', '-q', '-b', 'main')
+  for (const [name, value] of Object.entries({ 'user.name': 'Autora', 'user.email': 't@example.com', 'commit.gpgsign': 'false', 'core.hooksPath': '/dev/null', 'core.autocrlf': 'false' })) git('config', name, value)
+  writeFileSync(join(path, 'src', 'contas.py'), 'def soma(a, b):\n    return a + b\n')
+  writeFileSync(join(path, 'LEIAME.md'), '# Projeto\n')
+  git('add', '.')
+  git('commit', '-qm', 'Somar dois números')
+  writeFileSync(join(path, '.env'), 'SEGREDO=1\n')
+}
+
 function createFakes() {
-  const state = { opened: [] as string[], tasks: TASKS, listError: null as string | null }
+  const state = { root: '', opened: [] as string[], tasks: TASKS, listError: null as string | null }
   const services: Services = {
     listTasks: async () => {
       if (state.listError) throw new SafeError(503, state.listError)
@@ -45,7 +59,7 @@ function createFakes() {
           : { ok: true, data: { number: 7, title: 'O PR', url: 'https://github.example/7', state: 'open', checks: { passing: 1, failing: 1, pending: 0 } } },
     }),
     openExternal: async (url) => void state.opened.push(url),
-    getRepositoryPath: () => import.meta.dirname,
+    getRepositoryPath: (repository) => join(state.root, repository === 'outro' ? 'outro' : 'projeto'),
     getCurrentBranch: async () => 'feature/DEV-3-x',
   }
   return { state, services }
@@ -56,6 +70,8 @@ const test = base.extend<{ app: App; fakes: Fakes; problems: string[] }>({
   fakes: async ({}, use) => use(createFakes()),
   app: async ({ fakes }, use) => {
     const dir = mkdtempSync(join(tmpdir(), 'devdex-'))
+    fakes.state.root = dir
+    for (const name of ['projeto', 'outro']) createRepository(join(dir, name))
     const app = await startApp({
       distDir: 'dist',
       settings: new SettingsStore(join(dir, 'settings.json')),
@@ -68,7 +84,7 @@ const test = base.extend<{ app: App; fakes: Fakes; problems: string[] }>({
     })
     await use(app)
     await app.close()
-    rmSync(dir, { recursive: true, force: true })
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   },
   // Qualquer erro na consola, incluindo violações da CSP, faz falhar o teste.
   problems: [
@@ -93,7 +109,7 @@ const width = async (locator: Locator): Promise<number> => (await locator.boundi
 test('abre com o layout, o tema e sem o código no endereço', async ({ page, app }) => {
   await open(page, app)
 
-  for (const name of ['Tarefas', 'Editor', 'Claude', 'Painel']) await expect(area(page, name)).toBeVisible()
+  for (const name of ['Explorador', 'Editor', 'Claude', 'Painel']) await expect(area(page, name)).toBeVisible()
   await expect(page.locator(':root')).toHaveCSS('background-color', 'rgb(0, 0, 32)')
   await expect(page.getByRole('heading', { name: 'DevDex' })).toHaveCSS('color', 'rgb(156, 224, 219)')
   expect(new URL(page.url()).hash).toBe('')
@@ -102,7 +118,7 @@ test('abre com o layout, o tema e sem o código no endereço', async ({ page, ap
 test('os atalhos focam as colunas', async ({ page, app }) => {
   await open(page, app)
 
-  for (const [key, name] of [['3', 'Claude'], ['1', 'Tarefas'], ['2', 'Editor']] as const) {
+  for (const [key, name] of [['3', 'Claude'], ['1', 'Explorador'], ['2', 'Editor']] as const) {
     await page.keyboard.press(`Control+${key}`)
     await expect(area(page, name)).toBeFocused()
   }
@@ -130,12 +146,12 @@ test('Ctrl+P procura e leva à área escolhida', async ({ page, app }) => {
   await page.keyboard.press('Control+p')
   await page.keyboard.press('Control+1')
   await expect(palette).toBeHidden()
-  await expect(area(page, 'Tarefas')).toBeFocused()
+  await expect(area(page, 'Explorador')).toBeFocused()
 })
 
 test('os tamanhos mudam com rato e teclado e ficam guardados', async ({ page, app }) => {
   await open(page, app)
-  const tasks = area(page, 'Tarefas')
+  const tasks = area(page, 'Explorador')
   const panel = area(page, 'Painel')
   const saved = () => page.waitForResponse((response) => response.request().postData()?.includes('layout.set') ?? false)
 
@@ -144,7 +160,7 @@ test('os tamanhos mudam com rato e teclado e ficam guardados', async ({ page, ap
     expect(Math.min(width, height)).toBeGreaterThanOrEqual(4)
   }
   const before = await width(tasks)
-  const box = (await page.getByRole('separator', { name: 'Largura das tarefas' }).boundingBox())!
+  const box = (await page.getByRole('separator', { name: 'Largura do explorador' }).boundingBox())!
   let done = saved()
   await page.mouse.move(box.x + 2, box.y + 100)
   await page.mouse.down()
@@ -185,8 +201,8 @@ test('sem código válido não abre', async ({ browser, app, problems }) => {
 
 test('mostra as tarefas por estado e guarda a escolhida', async ({ page, app, fakes }) => {
   await open(page, app)
-  const list = area(page, 'Tarefas')
-  await expect(list.getByRole('heading', { level: 3 })).toHaveText(['Em Progresso 1', 'A fazer 1', 'Concluído 1'])
+  const list = area(page, 'Explorador')
+  await expect(list.getByRole('heading', { level: 3 })).toHaveText(['Em Progresso 1', 'A fazer 2', 'Concluído 1'])
 
   await list.getByRole('button', { name: 'DEV-3' }).click()
   const view = page.getByRole('article', { name: 'DEV-3' })
@@ -208,7 +224,7 @@ test('mostra as tarefas por estado e guarda a escolhida', async ({ page, app, fa
 
 test('uma falha parcial não esconde o resto', async ({ page, app }) => {
   await open(page, app)
-  const list = area(page, 'Tarefas')
+  const list = area(page, 'Explorador')
 
   await list.getByRole('button', { name: 'DEV-1' }).click()
   const first = page.getByRole('article', { name: 'DEV-1' })
@@ -222,7 +238,7 @@ test('uma falha parcial não esconde o resto', async ({ page, app }) => {
 test('sem token explica o que fazer e recupera ao atualizar', async ({ page, app, fakes, problems }) => {
   fakes.state.listError = 'Falta o token de leitura do Jira.'
   await open(page, app)
-  const list = area(page, 'Tarefas')
+  const list = area(page, 'Explorador')
   await expect(list.getByRole('alert')).toHaveText('Falta o token de leitura do Jira.')
 
   fakes.state.listError = null
@@ -234,14 +250,14 @@ test('sem token explica o que fazer e recupera ao atualizar', async ({ page, app
 
 test('conversa com o Claude, muda de tarefa e volta', async ({ page, app }) => {
   await open(page, app)
-  const list = area(page, 'Tarefas')
+  const list = area(page, 'Explorador')
   const claude = area(page, 'Claude')
   const screen = claude.locator('.xterm-rows')
   await list.getByRole('button', { name: 'DEV-3' }).click()
   await expect(claude.getByRole('note')).toHaveCount(0)
 
   await claude.getByRole('button', { name: 'Começar conversa' }).click()
-  await expect(screen).toContainText('pronto em e2e')
+  await expect(screen).toContainText('pronto em projeto')
   // Cor de 24 bits aplicada sem violar a CSP.
   await expect(screen.getByText('pronto', { exact: true })).toHaveCSS('color', 'rgb(156, 224, 219)')
   await expect(list.getByRole('button', { name: 'DEV-3' })).toContainText('Claude a correr')
@@ -274,7 +290,7 @@ test('conversa com o Claude, muda de tarefa e volta', async ({ page, app }) => {
 test('o terminal acompanha a largura da coluna', async ({ page, app }) => {
   await open(page, app)
   const claude = area(page, 'Claude')
-  await area(page, 'Tarefas').getByRole('button', { name: 'DEV-3' }).click()
+  await area(page, 'Explorador').getByRole('button', { name: 'DEV-3' }).click()
   await claude.getByRole('button', { name: 'Começar conversa' }).click()
   const screen = claude.locator('.xterm-rows')
   await expect(screen).toContainText('pronto')
@@ -290,4 +306,126 @@ test('o terminal acompanha a largura da coluna', async ({ page, app }) => {
   await page.getByRole('separator', { name: 'Largura do Claude' }).focus()
   for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowLeft')
   await expect.poll(columns).toBeGreaterThan(before)
+})
+
+async function openProject(page: Page, app: App): Promise<{ explorer: Locator; editor: Locator; code: Locator }> {
+  await open(page, app)
+  const explorer = area(page, 'Explorador')
+  const editor = area(page, 'Editor')
+  await explorer.getByRole('button', { name: 'DEV-3' }).click()
+  await explorer.getByRole('button', { name: 'Ficheiros' }).click()
+  await expect(explorer.getByRole('button', { name: 'LEIAME.md' })).toBeVisible()
+  return { explorer, editor, code: editor.locator('.cm-content:visible') }
+}
+
+test('abre, edita e guarda um ficheiro', async ({ page, app, fakes }) => {
+  const { explorer, editor, code } = await openProject(page, app)
+  await expect(explorer.getByText('.env')).toHaveCount(0)
+  await explorer.getByRole('button', { name: 'src' }).click()
+  await explorer.getByRole('button', { name: 'contas.py' }).click()
+  await expect(code).toContainText('def soma(a, b):')
+  await expect(code.getByText('def', { exact: true })).toHaveCSS('color', 'rgb(196, 167, 255)')
+
+  await code.press('Control+Home')
+  await page.keyboard.type('# nota')
+  await page.keyboard.press('Enter')
+  await expect(editor.getByLabel('por guardar')).toBeVisible()
+  await page.keyboard.press('Control+s')
+  await expect(editor.getByLabel('por guardar')).toHaveCount(0)
+  expect(readFileSync(join(fakes.state.root, 'projeto', 'src', 'contas.py'), 'utf8')).toBe('# nota\ndef soma(a, b):\n    return a + b\n')
+
+  await editor.getByRole('tab', { name: 'Tarefa' }).click()
+  await expect(page.getByRole('article', { name: 'DEV-3' })).toBeVisible()
+  await editor.getByRole('tab', { name: 'contas.py' }).click()
+  await page.keyboard.press('Control+1')
+  await page.keyboard.press('Control+2')
+  await expect(code).toBeFocused()
+  await editor.getByRole('button', { name: 'Fechar contas.py' }).click()
+  await expect(code).toHaveCount(0)
+})
+
+test('acompanha o disco e pergunta antes de escrever por cima', async ({ page, app, fakes }) => {
+  const { explorer, editor, code } = await openProject(page, app)
+  const file = join(fakes.state.root, 'projeto', 'LEIAME.md')
+  await explorer.getByRole('button', { name: 'LEIAME.md' }).click()
+  await expect(code).toContainText('# Projeto')
+
+  writeFileSync(file, '# Mudado pelo Claude\n')
+  await expect(code).toContainText('Mudado pelo Claude', { timeout: 8000 })
+
+  await code.press('Control+End')
+  await page.keyboard.type('meu')
+  writeFileSync(file, '# Outra vez\n')
+  await page.keyboard.press('Control+s')
+  await expect(editor.getByRole('alert')).toContainText('mudou no disco')
+  expect(readFileSync(file, 'utf8')).toBe('# Outra vez\n')
+
+  await editor.getByRole('button', { name: 'Manter a minha' }).click()
+  await code.press('Control+s')
+  await expect.poll(() => readFileSync(file, 'utf8')).toBe('# Mudado pelo Claude\nmeu')
+})
+
+test('alterações por guardar pedem confirmação antes de mudar de projeto', async ({ page, app }) => {
+  const { explorer, editor, code } = await openProject(page, app)
+  await explorer.getByRole('button', { name: 'LEIAME.md' }).click()
+  await code.press('Control+End')
+  await page.keyboard.type('meu')
+  await explorer.getByRole('button', { name: 'Tarefas' }).click()
+
+  // Outra tarefa do mesmo projeto mantém os ficheiros abertos.
+  await explorer.getByRole('button', { name: 'DEV-1' }).click()
+  await expect(editor.getByLabel('por guardar')).toBeVisible()
+
+  const messages: string[] = []
+  let accept = false
+  page.on('dialog', (dialog) => {
+    messages.push(dialog.message())
+    void (accept ? dialog.accept() : dialog.dismiss())
+  })
+  await explorer.getByRole('button', { name: 'DEV-4' }).click()
+  await expect(page.getByTestId('current-task')).toContainText('DEV-1')
+  accept = true
+  await explorer.getByRole('button', { name: 'DEV-4' }).click()
+  await expect(page.getByTestId('current-task')).toContainText('DEV-4 em outro')
+  await expect(editor.getByRole('tab')).toHaveCount(0)
+  expect(messages).toHaveLength(2)
+  expect(messages[0]).toContain('LEIAME.md')
+})
+
+test('procura ficheiros por nome e texto no projeto', async ({ page, app }) => {
+  const { explorer, editor, code } = await openProject(page, app)
+  await page.keyboard.press('Control+p')
+  await page.keyboard.type('contas')
+  await expect(page.getByRole('option').first()).toHaveText('src/contas.py')
+  await page.keyboard.press('Enter')
+  await expect(code).toBeFocused()
+
+  await page.keyboard.press('Control+Shift+F')
+  await expect(explorer.getByRole('searchbox')).toBeFocused()
+  await page.keyboard.type('RETURN')
+  await page.keyboard.press('Enter')
+  await explorer.getByRole('region', { name: 'src/contas.py' }).getByRole('button').click()
+  await expect(editor.locator('.cm-activeLine')).toContainText('return a + b')
+  await expect(editor.getByRole('tab', { name: 'contas.py' })).toHaveCount(1)
+})
+
+test('mostra as diferenças e quem alterou cada linha', async ({ page, app, fakes }) => {
+  const { explorer, editor } = await openProject(page, app)
+  const file = join(fakes.state.root, 'projeto', 'src', 'contas.py')
+  await explorer.getByRole('button', { name: 'Alterações' }).click()
+  await expect(explorer.getByText('Sem alterações.')).toBeVisible()
+  writeFileSync(file, 'def soma(a, b):\n    return b + a\n')
+  await explorer.getByRole('button', { name: 'contas.py' }).click({ timeout: 8000 })
+
+  const diff = page.getByRole('tabpanel', { name: 'src/contas.py' })
+  await expect(diff.locator('.cm-deletedChunk')).toContainText('return a + b')
+  await expect(diff.locator('.cm-changedLine')).toContainText('return b + a')
+  await expect(diff.locator('.cm-changedLine')).toHaveCSS('background-color', 'rgba(156, 224, 219, 0.12)')
+
+  await diff.getByRole('button', { name: 'Abrir ficheiro' }).click()
+  await editor.getByRole('button', { name: 'Blame' }).click()
+  const blame = editor.locator('.cm-blame')
+  await expect(blame).toContainText('Autora')
+  await expect(blame).toContainText('Por guardar em commit')
+  await expect(blame.getByTitle('Somar dois números')).toBeVisible()
 })
