@@ -63,6 +63,20 @@ export interface RepositoryState {
   pullRequest: RpcResult<PullRequest | null>
 }
 
+export type ConversationStatus = 'none' | 'stopped' | 'running'
+
+export interface Conversation {
+  status: ConversationStatus
+  /** Branch ativa no projeto, que pode não ser a da tarefa. */
+  currentBranch: string | null
+  onTaskBranch: boolean
+}
+
+/** O token segue como subprotocolo: um WebSocket do browser não aceita cabeçalhos. */
+export const TERMINAL_PROTOCOL = 'devdex'
+export const TERMINAL_CLOSED = { ended: 4000, replaced: 4001 } as const
+export type TerminalMessage = { input: string } | { cols: number; rows: number }
+
 /** Pedidos da interface ao servidor. */
 export interface RpcMethods {
   'layout.get': { params: null; data: Layout }
@@ -72,6 +86,10 @@ export interface RpcMethods {
   'tasks.list': { params: null; data: TaskSummary[] }
   'tasks.get': { params: { key: string }; data: TaskDetail }
   'repository.state': { params: { repository: string; key: string }; data: RepositoryState }
+  'conversation.running': { params: null; data: string[] }
+  'conversation.get': { params: { repository: string; key: string }; data: Conversation }
+  'conversation.start': { params: { repository: string; key: string; fresh: boolean }; data: null }
+  'conversation.stop': { params: { key: string }; data: null }
   'external.open': { params: { url: string }; data: null }
 }
 

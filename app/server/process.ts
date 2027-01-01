@@ -14,7 +14,7 @@ export const run: Run = (file, args, { cwd, env } = {}) =>
     )
   })
 
-const system32 = (file: string): string => join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', file)
+export const system32 = (file: string): string => join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', file)
 
 /** Lê primeiro o registo: uma variável acabada de definir não obriga a reiniciar o DevDex. */
 export async function readUserVariable(name: string): Promise<string | undefined> {

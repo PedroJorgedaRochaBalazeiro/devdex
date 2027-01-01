@@ -1,4 +1,4 @@
-import type { RpcMethod, RpcMethods, RpcResult } from '../shared/rpc.ts'
+import { TERMINAL_PROTOCOL, type RpcMethod, type RpcMethods, type RpcResult } from '../shared/rpc.ts'
 
 const TOKEN_KEY = 'devdex-token'
 const NO_CONNECTION = 'Sem ligação ao DevDex. Abre-o outra vez.'
@@ -33,4 +33,9 @@ export async function startSession(): Promise<RpcResult<null>> {
 
 export function rpc<M extends RpcMethod>(method: M, params: RpcMethods[M]['params']): Promise<RpcResult<RpcMethods[M]['data']>> {
   return post('/api/rpc', { method, params }, sessionStorage.getItem(TOKEN_KEY) ?? '')
+}
+
+export function openTerminalSocket(key: string, cols: number, rows: number): WebSocket {
+  const query = new URLSearchParams({ key, cols: String(cols), rows: String(rows) })
+  return new WebSocket(`ws://${location.host}/terminal?${query}`, [TERMINAL_PROTOCOL, sessionStorage.getItem(TOKEN_KEY) ?? ''])
 }

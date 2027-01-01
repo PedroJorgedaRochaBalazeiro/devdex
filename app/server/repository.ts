@@ -8,6 +8,15 @@ import type { Run } from './process.ts'
 const GIT_ENV = { GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' }
 const GIT_ARGS = ['-c', 'core.fsmonitor=false']
 
+export async function readCurrentBranch(run: Run, path: string): Promise<string | null> {
+  try {
+    return (await run('git', [...GIT_ARGS, 'branch', '--show-current'], { cwd: path, env: GIT_ENV })).trim() || null
+  } catch (error) {
+    console.error('Não consegui ler a branch ativa.', error)
+    throw new SafeError(500, 'Não consegui ler o Git deste projeto.')
+  }
+}
+
 export async function readGitState(run: Run, path: string, key: string): Promise<GitState> {
   const git = (...args: string[]): Promise<string> => run('git', [...GIT_ARGS, ...args], { cwd: path, env: GIT_ENV })
   const [current, status, refs] = await Promise.all([
